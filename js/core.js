@@ -1,0 +1,342 @@
+// 방치형 용사 키우기 — 순수 계산(화면·저장소 모름). 시간 단위는 초.
+export const C = {
+  stageMax: 100, kills: 8, areaLen: 10, areas: 10,
+  hp0: 20, hpG: 1.36, gold0: 6, goldG: 1.22, atk0: 2.4, atkG: 1.26,
+  bossHp: 7, bossAtk: 1.7, bossGold: 12, bossTime: 40,
+  walk: 0.7, run: 0.35, heroGap: 0.7, mobGap: 1.4, regen: 0.12, retry: 45,
+  offMax: 8 * 3600, offMin: 60, offRate: 0.5, dropP: 0.04, offDrop: 0.25, itemG: 1.4, talG: 1.3, talGold: 1.25, lifeG: 1.2,
+  lvMax: 5000, critMax: 90, talMax: 200,
+  loopHp: 1.36, loopAtk: 1.23, loopCap: 60, loopMax: 1e9, petUp: 0.1,
+};
+export const AREAS = ['이슬 숲', '얼음 동굴', '용암 성', '황금 협곡', '달빛 묘지', '버려진 광산', '거울 호수', '버섯 숲', '구름 성', '마왕의 성'];
+export const MOBS = [['jelly', 'mouse', 'goblin', 'raccoon', 'capling'], ['frostjelly', 'icesprite', 'frostbeetle', 'frostling', 'icegolem'], ['skull', 'ember', 'lavahound', 'scalelancer', 'lavagiant'],
+  ['vine', 'hopfrog', 'warden', 'nightwing', 'tw5a'], ['wisp', 'bonesoldier', 'tw1a', 'gravekeeper', 'tw1b'], ['minecart', 'eye', 'molefiend', 'tw4a', 'tw4b'], ['crab', 'bladefly', 'reedturtle', 'blizzsnake', 'tw2a'],
+  ['sporemoth', 'capling', 'stalker', 'tw3a', 'vine'], ['nightwing', 'icesprite', 'hopfrog', 'tw2b', 'tw5b'], ['tw3a', 'tw4a', 'tw1a', 'tw3b', 'tw2b']];
+export const BOSSES = [['boss', '큰울림'], ['drake', '서리 용'], ['wyrm', '용암 고룡'], ['tw5g', '황금 방패병'], ['lich', '해골 왕'], ['tw4g', '불심장 거인'], ['tw2g', '물빛 비룡'], ['tw3g', '보라 뿔투사'], ['tw1g', '구름 거인'], ['lord', '마왕']];
+/** 보스 방식. f는 큰 버튼이 이길 만한지 어림할 때 곱하는 값 */
+export const TRICKS = [
+  { f: 1, text: '' }, { freeze: 1, f: .8, text: '느낌표가 뜨면 방패로 막아요' }, { heavy: 1, f: .7, text: '느낌표가 뜨면 방패!' }, { shell: 1, f: .5, text: '껍질은 회오리로 깨요' },
+  { revive: 1, f: .75, text: '한 번 되살아나요' }, { fury: 1, f: .75, text: '반쯤 지면 빨라져요' }, { dodge: 1, f: .67, text: '분노 중엔 못 피해요' }, { heal: 1, f: .8, text: '회오리로 회복을 끊어요' },
+  { time: 28, f: .8, text: '시간이 짧아요!' }, { shell: 1, heavy: 1, f: .35, text: '껍질은 회오리, 느낌표는 방패' },
+];
+/** 굴레 규칙: 2굴레부터 하나씩, 9굴레부터 두 개씩 */
+export const RULES = [
+  { name: '단단한 굴레', text: '몬스터 체력 1.5배, 돈 1.5배', hp: 1.5, gold: 1.5 }, { name: '사나운 굴레', text: '몬스터 공격 1.5배, 장비 2배', atk: 1.5, drop: 2 },
+  { name: '빠른 굴레', text: '몬스터가 1.3배 빨리 때림, 돈 1.4배', fast: 1.3, gold: 1.4 }, { name: '금빛 굴레', text: '돈 2배, 몬스터 체력 1.3배', gold: 2, hp: 1.3 },
+  { name: '급한 굴레', text: '보스 시간 28초, 보스 체력 0.8배', time: 28, boss: .8 }, { name: '보물 굴레', text: '장비 3배, 몬스터 공격 1.3배', drop: 3, atk: 1.3 },
+  { name: '바람 굴레', text: '걷는 시간 절반, 필살기 대기 1.3배', walk: .5, cd: 1.3 },
+];
+export const rulesOf = (loop) => (loop < 2 ? [] : loop < 9 ? [RULES[(loop - 2) % 7]] : [RULES[(loop - 2) % 7], RULES[(loop - 2 + 1 + Math.floor(loop / 7) % 6) % 7]]);
+export const ruleMul = (s, k) => rulesOf(s.loop).reduce((a, r) => a * (r[k] || 1), 1);
+export const BLESS = [
+  { name: '힘의 축복', text: '공격 1.5배' }, { name: '몸의 축복', text: '체력 1.5배' }, { name: '돈의 축복', text: '버는 돈 1.8배' }, { name: '손재주 축복', text: '필살기 대기 8% 짧게' }, { name: '사냥꾼 축복', text: '장비가 절반 더 나옴' },
+];
+/** 이번에 고를 축복 3개. 굴레와 이미 고른 것으로만 정해져 껐다 켜도 같다. 손재주는 5번까지 */
+export function blessChoices(s) { const o = []; for (let i = 0; o.length < 3; i++) { const k = (s.loop + i) % 5; if (!(k === 3 && s.bless[3] >= 5)) o.push(k); } return o; }
+export const PETS = [['jelly', '젤리', 0], ['icesprite', '얼음 요정', 1], ['ember', '불씨', 0], ['hopfrog', '깡총새', 2], ['wisp', '꼬마 유령', 1], ['eye', '눈알이', 0], ['reedturtle', '거북이', 1], ['sporemoth', '포자 나방', 2], ['nightwing', '붉은 매', 0], ['tw3a', '보라 눈알', 2]];
+export const petMul = (s, kind) => 1 + C.petUp * PETS.reduce((a, p, i) => a + (p[2] === kind ? soft(s.pets[i], 60) : 0), 0);
+export const GRADES = ['나무', '무쇠', '강철', '황금', '서리', '용암', '용', '전설'];
+export const SLOTS = { w: '칼', a: '갑옷', r: '반지', n: '목걸이' };
+export const UPS = [
+  { id: 'atk', name: '공격', base: 5, g: 1.09, max: C.lvMax },
+  { id: 'hp', name: '체력', base: 5, g: 1.09, max: C.lvMax },
+  { id: 'crit', name: '치명타', base: 40, g: 1.16, max: C.critMax },
+];
+export const TALENTS = [
+  { name: '타고난 힘', text: '공격 1.3배', max: C.talMax },
+  { name: '타고난 몸', text: '체력 1.3배', max: C.talMax },
+  { name: '돈복', text: '버는 돈 1.25배', max: C.talMax },
+  { name: '빠른 길', text: '시작 단계 +2', max: 100 },
+];
+export const SKILLS = [
+  { id: 'whirl', name: '회오리', cd: 15, text: '공격의 12배로 벤다' },
+  { id: 'guard', name: '방패', cd: 25, dur: 5, text: '5초 동안 안 다친다' },
+  { id: 'rage', name: '분노', cd: 40, dur: 8, text: '8초 동안 2배 빨리 친다' },
+];
+
+const zeros = (n) => Array(n).fill(0);
+export function newState(now = 0) {
+  return { v: 1, gold: 0, stage: 1, run: 1, best: 1, kills: 0, hold: 0, up: [0, 0, 0], items: { w: zeros(8), a: zeros(8), r: zeros(8), n: zeros(8) },
+    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, set: { snd: true, mus: true } };
+}
+export const isBoss = (s) => s % C.areaLen === 0;
+export const areaOf = (s) => Math.floor((s - 1) / C.areaLen) % C.areas;
+export const stageName = (s) => `${AREAS[areaOf(s)]} ${(s - 1) % C.areaLen + 1}`;
+/** 처음부터 센 판 번호 */
+export const total = (s, stage = s.best) => (s.loop - 1) * C.stageMax + stage;
+// 61굴레부터 몬스터 지수는 멈추고 축복 지수도 같은 비율로 줄인다: 숫자가 안 넘친다. 아주 먼 굴레는 조금씩 쉬워진다(펫·장비 몫)
+const pw = (b, loop) => b ** Math.min(C.loopCap, loop - 1);
+/** 더하기로 쌓이는 것(펫·전설 장비)은 n개를 넘으면 천천히 */
+export const soft = (v, n) => (v <= n ? v : n * (1 + Math.log(v / n)));
+const bl = (s, i) => s.bless[i] * Math.min(1, C.loopCap / Math.max(1, s.loop - 1));
+export function mobStat(n, s) {
+  const b = isBoss(n), L = s ? s.loop : 1, r = (k) => (s ? ruleMul(s, k) : 1);
+  return { hp: C.hp0 * C.hpG ** (n - 1) * (b ? C.bossHp * r('boss') : 1) * pw(C.loopHp, L) * r('hp'), atk: C.atk0 * C.atkG ** (n - 1) * (b ? C.bossAtk : 1) * pw(C.loopAtk, L) * r('atk'), gold: Math.ceil(C.gold0 * C.goldG ** (n - 1) * (b ? C.bossGold : 1) * r('gold')) };
+}
+/** 장비 배수: 등급마다 커지고, 마지막 등급은 겹칠 때마다 조금 더 */
+export function itemMul(slot, t, count = 1) {
+  if (t < 0) return 1;
+  const extra = t === 7 ? 1 + 0.1 * soft(Math.max(0, count - 1), 1500) : 1;
+  const m = slot === 'w' || slot === 'a' ? C.itemG ** (t + 1) : slot === 'r' ? 1 + 0.35 * (t + 1) : 1 + 0.15 * (t + 1);
+  return m * extra;
+}
+export function derive(s) {
+  const lv = (L) => 2 ** Math.floor(L / 25);
+  const e = s.eq, t = e.t, it = s.items;
+  const trinket = (k) => (t && t[0] === k ? itemMul(k, t[1], it[k][t[1]]) : 1);
+  return {
+    atk: (5 + 2 * s.up[0]) * lv(s.up[0]) * itemMul('w', e.w, it.w[e.w]) * trinket('n') * C.talG ** s.tal[0] * C.lifeG ** Math.min(500, s.rebirths) * 1.5 ** bl(s, 0) * petMul(s, 0),
+    hp: (40 + 12 * s.up[1]) * lv(s.up[1]) * itemMul('a', e.a, it.a[e.a]) * C.talG ** s.tal[1] * C.lifeG ** Math.min(500, s.rebirths) * 1.5 ** bl(s, 1) * petMul(s, 1),
+    crit: 0.05 + 0.005 * s.up[2],
+    gold: trinket('r') * C.talGold ** s.tal[2] * 1.8 ** bl(s, 2) * petMul(s, 2),
+    drop: ruleMul(s, 'drop') * (1 + .5 * soft(s.bless[4], 15)), walk: ruleMul(s, 'walk'), cd: ruleMul(s, 'cd') * .92 ** s.bless[3],
+  };
+}
+export const upCost = (i, L) => Math.ceil(UPS[i].base * UPS[i].g ** L);
+/** n번 올리기(돈이 되는 만큼). 올린 횟수를 돌려줌 */
+export function buy(s, i, n = 1) {
+  let k = 0;
+  while (k < n && s.up[i] < UPS[i].max) { const c = upCost(i, s.up[i]); if (!(s.gold >= c)) break; s.gold -= c; s.up[i]++; k++; }
+  return k;
+}
+/** 큰 버튼: 싼 것부터 골고루 */
+export function nextBuy(s) {
+  const w = [1, 1.35, 1.6]; let bi = -1, bc = Infinity, can = false;
+  for (let i = 0; i < 3; i++) if (s.up[i] < UPS[i].max) {
+    const p = upCost(i, s.up[i]), ok = s.gold >= p, c = p * w[i];   // 살 수 있는 것이 있으면 그중에서
+    if ((ok && !can) || (ok === can && c < bc)) { bc = c; bi = i; can = ok; }
+  }
+  return bi;
+}
+export function buyAll(s) {
+  const got = [0, 0, 0];
+  for (;;) { const i = nextBuy(s); if (i < 0 || !buy(s, i, 1)) break; got[i]++; }
+  return got;
+}
+export const mergeable = (s) => Object.keys(SLOTS).some((k) => s.items[k].some((c, t) => t < 7 && c >= 3));
+/** 같은 것 3개 → 윗등급 1개. 끼고 있는 것이 합쳐지면 더 좋은 것으로 바꿔 낌 */
+export function mergeAll(s) {
+  const made = [];
+  for (const k of Object.keys(SLOTS)) for (let t = 0; t < 7; t++) {
+    const n = Math.floor(s.items[k][t] / 3);
+    if (n) { s.items[k][t] -= n * 3; s.items[k][t + 1] += n; made.push([k, t + 1, n]); }
+  }
+  autoEquip(s); return made;
+}
+export const topOf = (s, k) => s.items[k].reduce((a, c, t) => (c > 0 ? t : a), -1);
+/** 칼·갑옷은 가장 좋은 것. 장신구는 고른 종류를 지키며 가장 좋은 것 */
+export function autoEquip(s) {
+  s.eq.w = topOf(s, 'w'); s.eq.a = topOf(s, 'a');
+  const kind = s.eq.t ? s.eq.t[0] : topOf(s, 'n') >= topOf(s, 'r') ? 'n' : 'r';
+  const other = kind === 'n' ? 'r' : 'n';
+  s.eq.t = topOf(s, kind) >= 0 ? [kind, topOf(s, kind)] : topOf(s, other) >= 0 ? [other, topOf(s, other)] : null;
+}
+export function equipTrinket(s, k) { const t = topOf(s, k); if ((k !== 'r' && k !== 'n') || t < 0) return false; s.eq.t = [k, t]; return true; }
+export const dropTier = (stage, r) => Math.max(0, Math.min(5, Math.floor((stage - 1) / 9)) - (r < 0.55 ? 0 : r < 0.85 ? 1 : 2));
+export function giveItem(s, stage, rng) {
+  const k = 'warn'[Math.min(3, Math.floor(rng() * 4))], t = dropTier(stage, rng());
+  s.items[k][t]++; autoEquip(s); return [k, t];
+}
+
+// ---------- 환생 ----------
+export const canRebirth = (s) => s.run > 20;
+export const stonesFor = (run) => (run > 20 ? Math.floor((run - 11) ** 1.5 / 8) : 0);
+export const talCost = (s, i) => (s.tal[i] < TALENTS[i].max ? s.tal[i] + 1 : Infinity);
+export function buyTalent(s, i) { const c = talCost(s, i); if (!(s.stones >= c)) return false; s.stones -= c; s.tal[i]++; return true; }
+/** 환생석을 골고루 쓰기 */
+export function buyTalents(s) {
+  const w = [1, 1.2, 1.4, 2]; let n = 0;
+  for (;;) { let bi = -1, bc = Infinity; for (let i = 0; i < 4; i++) { const c = talCost(s, i); if (c <= s.stones && c * w[i] < bc) { bc = c * w[i]; bi = i; } } if (bi < 0 || !buyTalent(s, bi)) return n; n++; }
+}
+/** 시작 단계: 가 본 곳보다 10단계 뒤까지만, 보스 단계에서는 시작하지 않음 */
+export function startStage(s) { let n = Math.max(1, Math.min(1 + 2 * s.tal[3], s.best - 10)); if (isBoss(n)) n--; return n; }
+export function rebirth(s) {
+  if (!canRebirth(s)) return 0;
+  const n = stonesFor(s.run);
+  s.stones += n; s.rebirths++; s.lives++; s.gold = 0; s.up = [0, 0, 0]; s.kills = 0; s.hold = 0; s.stall = 0; s.need = 0;
+  s.stage = s.run = startStage(s);
+  if (s.stage > 1) s.gold = mobStat(s.stage, s).gold * 60;   // 앞 단계를 건너뛴 만큼 밑천
+  return n;
+}
+
+// ---------- 굴레 ----------
+/** 다음 굴레로. 고를 수 있는 축복이 아니면 아무 일도 안 함 */
+export function ascend(s, k) {
+  if (!s.gate || !blessChoices(s).includes(k)) return false;
+  if (s.pending) claim(s);   // 못 받은 장비는 챙기고 돈은 새 굴레에 안 넘어감
+  s.bless[k]++; s.loop = Math.min(C.loopMax, s.loop + 1); s.gate = 0;
+  s.gold = 10; s.up = [0, 0, 0]; s.stones = 0; s.tal = [0, 0, 0, 0]; s.rebirths = 0; s.kills = 0; s.hold = 0; s.stall = 0; s.need = 0; s.stage = s.run = s.best = 1;
+  return true;
+}
+
+// ---------- 전투(0.05~0.1초씩) ----------
+export function newBattle(s) {
+  const b = { hp: derive(s).hp, walk: C.walk, mob: null, ht: 0, mt: 0, cd: [0, 0, 0], guard: 0, rage: 0, boss: 0, down: 0, ice: 0, warn: 0, next: 0, shellT: 0, shell: 0, cut: 0, n: 0 };
+  return b;
+}
+function spawn(s, rng) {
+  const m = mobStat(s.stage, s), a = areaOf(s.stage), boss = isBoss(s.stage);
+  const pool = MOBS[a], step = (s.stage - 1) % C.areaLen;
+  const kind = boss ? BOSSES[a][0] : pool[Math.min(pool.length - 1, Math.floor(rng() * Math.min(pool.length, 2 + Math.floor(step / 2))))];
+  return { kind, boss, hp: m.hp, max: m.hp, atk: m.atk, gold: m.gold };
+}
+export const bossNext = (s) => isBoss(s.stage + 1);
+/** 보스 앞에서 [보스 도전]을 기다리는 중인가 */
+export const bossReady = (s) => bossNext(s) && s.kills >= C.kills && !s.gate;
+export const trickOf = (s, stage = s.stage) => (isBoss(stage) ? TRICKS[areaOf(stage)] : TRICKS[0]);
+export const timeOf = (s, stage = s.stage) => Math.min(C.bossTime, trickOf(s, stage).time || 99, rulesOf(s.loop).reduce((a, r) => Math.min(a, r.time || 99), 99));
+/** 큰 버튼이 쓸 필살기. -1이면 아껴 둠 */
+export function pickSkill(s, b) {
+  const T = b.mob && b.mob.boss ? TRICKS[areaOf(s.stage)] : TRICKS[0], on = (i) => b.cd[i] <= 0, save = T.heavy || T.freeze;
+  if (b.warn > 0 && on(1)) return 1;
+  if (b.shell && on(0)) return 0;
+  if (on(2)) return 2;
+  if (on(0) && !T.shell) return 0;
+  if (on(1) && !save) return 1;
+  return -1;
+}
+export function startBoss(s, b) { if (!bossReady(s)) return false; go(s, b, s.stage + 1); return true; }
+function go(s, b, stage) {
+  s.stage = Math.max(1, Math.min(C.stageMax, stage)); s.kills = 0; if (s.stage > s.run) { s.run = s.stage; s.stall = 0; if (!isBoss(s.stage)) s.need = 0; } s.best = Math.max(s.best, s.stage);
+  b.hp = derive(s).hp; b.mob = null; b.walk = C.walk; b.boss = 0; b.ht = b.mt = 0; b.whirl = false; b.ice = b.warn = b.cut = b.n = b.next = b.shellT = 0; b.shell = trickOf(s).shell ? 1 : 0;
+}
+export function useSkill(s, b, i) {
+  if (b.cd[i] > 0 || b.down > 0 || (i !== 1 && !b.mob)) return false;
+  b.cd[i] = SKILLS[i].cd * derive(s).cd;
+  if (i === 1) b.guard = SKILLS[1].dur; if (i === 2) b.rage = SKILLS[2].dur;
+  if (i === 0) b.whirl = true;
+  return true;
+}
+function lose(s, b, ev, why) {
+  ev.push({ e: 'lose', why, boss: isBoss(s.stage) });
+  const wasBoss = isBoss(s.stage), k = wasBoss ? s.stage - 1 : Math.max(1, s.stage - 1);
+  if (wasBoss) s.need = Math.min(1e6, bossChance(s, s.stage) * 1.25);   // 진 뒤에는 이만큼 세져야 다시 권함
+  go(s, b, k); b.down = 1.6; b.guard = b.rage = 0;
+  if (wasBoss) s.kills = C.kills;
+  s.hold = wasBoss && s.best <= k + 1 ? 0 : C.retry;   // 처음 만난 보스는 언제든 다시 누를 수 있음
+}
+function hitMob(s, b, d, mul, rng, ev) {
+  const T = b.mob.boss ? TRICKS[areaOf(s.stage)] : TRICKS[0];
+  if (mul > 1) { if (b.shell) { b.shell = 0; b.shellT = 0; ev.push({ e: 'crack' }); } b.cut = 6; }
+  else if (T.dodge && !(b.rage > 0) && ++b.n % 3 === 0) { ev.push({ e: 'miss' }); return; }
+  const crit = rng() < d.crit, dmg = d.atk * mul * (crit ? 2 : 1) * (b.shell ? 1 / 3 : 1);
+  b.mob.hp -= dmg; ev.push({ e: 'hit', dmg, crit, big: mul > 1 });
+  if (b.mob.hp > 0) return;
+  if (T.revive && !b.mob.back) { b.mob.back = 1; b.mob.hp = b.mob.max * .3; ev.push({ e: 'revive' }); return; }
+  const m = b.mob, gold = Math.ceil(m.gold * d.gold);
+  const easy = m.max <= d.atk;   // 한 방 거리: 달려가고 처치 수도 2배
+  s.gold += gold; b.mob = null; b.walk = (easy ? C.run : C.walk) * d.walk; b.ht = b.mt = 0;
+  b.hp = Math.min(d.hp, b.hp + d.hp * C.regen);
+  ev.push({ e: 'kill', gold, boss: m.boss, kind: m.kind });
+  if (m.boss || rng() < C.dropP * d.drop) ev.push({ e: 'item', item: giveItem(s, s.stage, rng) });
+  if (m.boss) {
+    const a = areaOf(s.stage), n = s.stage; if (s.best <= n) { s.pets[a]++; ev.push({ e: 'pet', i: a, n: s.pets[a] }); }   // 굴레마다 처음 이길 때 한 번
+    s.bosses++; ev.push({ e: 'clear', stage: n });
+    if (n >= C.stageMax) { go(s, b, n - 1); s.kills = C.kills; s.gate = 1; s.hold = 0; } else go(s, b, n + 1);
+    return;
+  }
+  s.kills = Math.min(C.kills, s.kills + (easy ? 2 : 1));
+  if (s.kills < C.kills || s.hold > 0 || s.gate) return;
+  if (bossNext(s)) { if (s.best > s.stage + 1) { go(s, b, s.stage + 1); ev.push({ e: 'stage' }); } return; }   // 이겨 본 보스는 저절로 도전
+  go(s, b, s.stage + 1); ev.push({ e: 'stage' });
+}
+export function tick(s, b, dt, rng, ev = []) {
+  for (let i = 0; i < 3; i++) b.cd[i] = Math.max(0, b.cd[i] - dt);
+  if (b.down > 0) { b.down -= dt; return ev; }
+  b.guard = Math.max(0, b.guard - dt); b.rage = Math.max(0, b.rage - dt);
+  s.stall = Math.min(1e6, s.stall + dt);
+  if (s.hold > 0) s.hold = Math.max(0, s.hold - dt);
+  if (!b.mob) { b.walk -= dt; if (b.walk <= 0) { b.mob = spawn(s, rng); ev.push({ e: 'spawn' }); } return ev; }
+  const d = derive(s); b.hp = Math.min(b.hp, d.hp);
+  if (s.auto) { if (b.mob.boss) { const i = pickSkill(s, b); if (i >= 0) useSkill(s, b, i); } else { if (b.mob.hp > d.atk * 4) { useSkill(s, b, 0); useSkill(s, b, 2); } if (b.hp < d.hp * 0.6) useSkill(s, b, 1); } }
+  if (b.whirl) { b.whirl = false; ev.push({ e: 'whirl' }); hitMob(s, b, d, 12, rng, ev); if (!b.mob) return ev; }
+  let slow = 1;
+  if (b.mob.boss) {
+    b.boss += dt; if (b.boss >= timeOf(s)) { lose(s, b, ev, 'time'); return ev; }
+    const T = TRICKS[areaOf(s.stage)]; b.cut = Math.max(0, b.cut - dt);
+    if (T.shell && !b.shell && (b.shellT = (b.shellT || 0) + dt) >= 14) { b.shell = 1; b.shellT = 0; ev.push({ e: 'shell' }); }
+    if (T.heal && b.cut <= 0) b.mob.hp = Math.min(b.mob.max, b.mob.hp + b.mob.max * .01 * dt);
+    if (T.fury && b.mob.hp < b.mob.max / 2) slow = 2;
+    if (T.heavy || T.freeze) {   // 1.5초 전에 알리고, 그때 방패가 켜져 있으면 막음
+      if (!b.warn && b.boss >= (b.next || (b.next = (T.freeze ? 9 : 8) - 1.5))) { b.warn = 1.5; ev.push({ e: 'warn' }); }
+      if (b.warn > 0) { b.warn -= dt; if (b.warn <= 0) { b.warn = 0; b.next = b.boss + (T.freeze ? 9 : 8) - 1.5;
+        if (b.guard > 0) ev.push({ e: 'block' }); else if (T.freeze) { b.ice = 2; ev.push({ e: 'freeze' }); } else { b.hp -= b.mob.atk * 4; ev.push({ e: 'hurt', dmg: b.mob.atk * 4, big: 1 }); if (b.hp <= 0) { lose(s, b, ev, 'down'); return ev; } } } }
+    }
+  }
+  b.ice = Math.max(0, b.ice - dt);
+  if (b.ice <= 0) b.ht += dt * (b.rage > 0 ? 2 : 1);
+  if (b.ht >= C.heroGap) { b.ht -= C.heroGap; ev.push({ e: 'swing' }); hitMob(s, b, d, 1, rng, ev); if (!b.mob) return ev; }
+  b.mt += dt * slow * ruleMul(s, 'fast');
+  if (b.mt >= C.mobGap) {
+    b.mt -= C.mobGap;
+    if (b.guard > 0) ev.push({ e: 'block' });
+    else { b.hp -= b.mob.atk; ev.push({ e: 'hurt', dmg: b.mob.atk }); if (b.hp <= 0) lose(s, b, ev, 'down'); }
+  }
+  return ev;
+}
+
+// ---------- 자리 비움 ----------
+/** 이 단계에서 1마리 잡는 데 걸리는 평균 시간과 버틸 수 있는지 */
+export function pace(s, stage) {
+  const d = derive(s), m = mobStat(stage, s), hits = Math.max(1, Math.ceil(m.hp / (d.atk * (1 + d.crit))));
+  const fight = hits * C.heroGap, hurt = Math.floor(fight / C.mobGap * ruleMul(s, 'fast')) * m.atk;
+  return { sec: (m.hp <= d.atk ? C.run : C.walk) * d.walk + fight, ok: hurt < d.hp && (hurt - d.hp * C.regen) * C.kills < d.hp, gold: Math.ceil(m.gold * d.gold) };
+}
+export function farmStage(s) {
+  let n = isBoss(s.stage) ? s.stage - 1 : s.stage;
+  while (n > 1 && (isBoss(n) || !pace(s, n).ok)) n--;
+  return n;
+}
+/** 켰을 때 한 번: 비운 시간만큼 보상을 pending에 쌓고 마지막 시각을 지금으로. 저장은 부르는 쪽이 한 번에 */
+export function settle(s, now, rng) {
+  const gone = Math.floor((now - s.last) / 1000); s.last = now;
+  if (!(gone >= C.offMin)) return false;
+  const p = s.pending || { sec: 0, gold: 0, items: [] };
+  const sec = Math.min(gone, C.offMax - p.sec);
+  if (sec <= 0) return !!s.pending;
+  const stage = farmStage(s), q = pace(s, stage), kills = sec / q.sec * C.offRate;
+  p.sec += sec; p.gold += Math.floor(kills * q.gold);
+  const want = Math.min(5000, kills * C.dropP * C.offDrop * derive(s).drop), n = Math.floor(want) + (rng() < want % 1 ? 1 : 0);
+  for (let i = 0; i < n; i++) p.items.push(['warn'[Math.min(3, Math.floor(rng() * 4))], dropTier(stage, rng())]);
+  s.pending = p; return true;
+}
+export function claim(s) {
+  const p = s.pending; if (!p) return null;
+  s.pending = null; s.gold += p.gold; for (const [k, t] of p.items) s.items[k][t]++;
+  autoEquip(s); return p;
+}
+
+// ---------- 지금 할 일(큰 버튼) ----------
+/** 보스를 이길 만한지: 피해·버티기를 어림. 1 이상이면 해볼 만함 */
+export function bossChance(s, stage = s.stage + 1) {
+  const d = derive(s), m = mobStat(stage, s), dps = d.atk * (1 + d.crit) / C.heroGap;
+  const need = m.hp / dps, live = d.hp / m.atk * C.mobGap / ruleMul(s, 'fast');
+  return Math.min(timeOf(s, stage), live) / need * trickOf(s, stage).f;
+}
+/** 환생을 권할 때: 이번 삶의 새 기록이 8분(켠 시간) 넘게 없음 */
+export const wantRebirth = (s) => canRebirth(s) && s.stall > 480;
+export const canTalent = (s) => TALENTS.some((_, i) => s.stones >= talCost(s, i));
+export function nextAction(s) {
+  if (s.gate) return 'loop';
+  if (canTalent(s)) return 'talent';
+  if (bossReady(s) && bossChance(s) >= Math.max(0.9, s.need)) return 'boss';
+  if (mergeable(s)) return 'merge';
+  if (wantRebirth(s)) return 'rebirth';
+  const i = nextBuy(s);
+  if (i >= 0 && s.gold >= upCost(i, s.up[i])) return 'grow';
+  if (bossReady(s) && bossChance(s) >= Math.max(0.7, s.need)) return 'boss';
+  return 'wait';
+}
+
+// ---------- 숫자 읽기 ----------
+const UNIT = ['', '만', '억', '조', '경', '해', '자', '양', '구', '간', '정', '재', '극'];
+export function fmt(n) {
+  if (!Number.isFinite(n)) return '아주 많음';
+  if (n < 10) return String(Math.round(n * 10) / 10).replace(/\.0$/, '');
+  if (n < 1e4) return Math.floor(n).toLocaleString('en-US');
+  let u = Math.min(UNIT.length - 1, Math.floor(Math.log10(n) / 4)); let x = n / 1e4 ** u;
+  if (x < 1) { u--; x = n / 1e4 ** u; }
+  if (x >= 1e4) return n.toExponential(2).replace('e+', '×10^');
+  return (x >= 1000 ? Math.floor(x).toLocaleString('en-US') : x >= 100 ? Math.floor(x) : Math.floor(x * 10) / 10) + UNIT[u];
+}
+export function fmtTime(sec) { const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? `${h}시간${m ? ` ${m}분` : ''}` : `${Math.max(1, m)}분`; }

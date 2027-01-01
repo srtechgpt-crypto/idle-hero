@@ -1,0 +1,203 @@
+// 화면·버튼·시간. 계산은 core.js, 저장은 store.js
+import * as K from './core.js';
+import * as D from './store.js';
+import * as A from './audio.js';
+import { loadArt, makeView } from './art.js';
+export const VERSION = '2.0.0';
+const $ = (q) => document.querySelector(q), F = K.fmt, rng = Math.random;
+let warnOn = false, loop = 0, s, b, view, tab = 'up', lastWall = 0, lastPerf = 0, saveAt = 0, uiAt = 0, playing = false, warned = false, modalOn = false, html = '';
+const db = { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v), removeItem: (k) => localStorage.removeItem(k) };
+const icon = (r, c) => `<i class="it" style="background-position:${-c * 32}px ${-r * 32}px"></i>`;
+const ROW = { w: 0, a: 1, r: 2, n: 3 };
+const gear = (k, t) => icon(ROW[k], t);
+
+const josa = (w) => ((w.charCodeAt(w.length - 1) - 0xac00) % 28 ? '이' : '가');
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1900); }
+const ME = Math.random().toString(36).slice(2) + Date.now();
+const owner = () => { try { return db.getItem('srhero.owner'); } catch { return ME; } };
+function otherWindow() { playing = false; A.pause(); modal('<h2>다른 창에서 하고 있어요</h2><p>한 창에서만 할 수 있어요. 다른 창을 닫고 다시 눌러 주세요.</p><button class="big" data-m="ok">다시 확인</button>', { ok: () => location.reload() }); }
+function store() {
+  if (owner() !== ME) { otherWindow(); return false; }   // 나중에 연 창이 주인. 잠금이 안 되는 브라우저에서도 덮어쓰지 않게
+  const ok = D.save(db, s, lastWall || Date.now()); saveAt = performance.now();
+  if (!ok && !warned) { warned = true; toast('저장이 안 돼요. 폰 저장 공간을 확인해 주세요'); } if (ok) warned = false; $('#save').hidden = ok; return ok;
+}
+/** 비어 있던 시간 처리. 모든 버튼과 화면 그리기가 먼저 부른다 */
+function wake() {
+  const now = Date.now(), gap = (now - lastWall) / 1000; if (gap < 1 && gap >= 0) { lastWall = now; return; }
+  const from = lastWall; lastWall = now; lastPerf = performance.now();
+  if (gap >= K.C.offMin) { s.last = from; if (K.settle(s, now, rng)) { b = K.newBattle(s); store(); showReward(); } }
+  else if (gap > 0 && playing && !modalOn) for (let t = 0; t < gap; t += 0.1) K.tick(s, b, 0.1, rng);
+}
+
+// ---------- 창 ----------
+function modal(inner, acts) {
+  modalOn = true; $('#toast').classList.remove('on'); const m = $('#modal'); m.innerHTML = `<div class="box" role="dialog" aria-modal="true">${inner}</div>`; m.hidden = false;
+  m.onclick = (e) => { const x = e.target.closest('[data-m]'); if (x) { A.init(); acts[x.dataset.m](); } };
+}
+function closeModal() { modalOn = false; $('#modal').hidden = true; }
+function showReward() {
+  const p = s.pending; if (!p) return;
+  const c = {}; for (const [k, t] of p.items) { const q = k + t; c[q] = (c[q] || 0) + 1; }
+  modal(`<h2>다녀오셨어요!</h2><p>용사가 ${K.fmtTime(p.sec)} 동안 사냥했어요${p.sec >= K.C.offMax ? '<br>(한 번에 8시간까지)' : ''}</p><div class="sum">+${F(p.gold)}</div>
+    <div class="items">${Object.keys(c).sort((x, y) => y[1] - x[1]).slice(0, 10).map((q) => `<span>${gear(q[0], +q[1])}×${F(c[q])}</span>`).join('')}</div><button class="big" data-m="ok">받기</button>`,
+  { ok: () => {
+    wake(); const before = JSON.stringify(s); K.claim(s);
+    if (!store()) { s = JSON.parse(before); toast('저장이 안 돼서 아직 못 받았어요. 다시 눌러 주세요'); return; }
+    A.sfx('coin'); closeModal(); render(true);
+  } });
+}
+function askRebirth() {
+  const n = K.stonesFor(s.run);
+  modal(`<h2>환생할까요?</h2><p>환생석 <b>${n}개</b>를 받아 영원히 강해져요.<br>처음부터 다시 가지만 훨씬 빨리 지나가요.</p><p class="note">처음으로 돌아가는 것: 단계, 돈, 강화<br>그대로 남는 것: 장비, 환생석, 타고난 힘</p><button class="big" data-m="ok">환생하기</button><button class="mini" data-m="no">조금 더 할래요</button>`,
+    { no: closeModal, ok: () => { wake(); if (s.pending) return; const got = K.rebirth(s); b = K.newBattle(s); closeModal(); tab = 're'; store(); A.sfx('level'); toast(`환생석 ${got}개! 무엇을 키울지 골라 보세요`); render(true); } });
+}
+function askLoop() {
+  const c = K.blessChoices(s), next = K.rulesOf(s.loop + 1), did = {};
+  for (const k of c) did['b' + k] = () => { wake(); const before = JSON.stringify(s); if (!K.ascend(s, k)) return;
+    if (!store()) { s = JSON.parse(before); toast('저장이 안 돼서 아직 못 넘어갔어요. 다시 눌러 주세요'); return; }   // 저장된 뒤에만 넘어감
+    b = K.newBattle(s); closeModal(); tab = 'up'; A.sfx('level'); toast(`${F(s.loop)}번째 굴레 시작! ${K.BLESS[k].name}을 받았어요`); render(true); };
+  did.no = closeModal;
+  modal(`<h2>${F(s.loop)}번째 굴레를 깼어요!</h2><p>축복 하나를 고르면 다음 굴레로 가요.<br>${s.loop > 60 ? '이제 축복 힘은 고른 비율대로 나뉘어요. 고른 쪽은 세지고, 다른 쪽은 조금 줄어요.' : '축복은 영원히 남아요.'}</p>${c.map((k) => `<button class="buy wide" data-m="b${k}">${K.BLESS[k].name}<small>${K.BLESS[k].text}${s.bless[k] ? ` · 지금 ${F(s.bless[k])}개` : ''}</small></button>`).join('')}<p class="note">다음 굴레: ${next.map((r) => `<b>${r.name}</b> ${r.text}`).join('<br>')}</p><p class="note">처음으로: 판, 돈, 강화, 환생석, 타고난 힘<br>그대로: 장비, 펫, 축복</p><button class="mini" data-m="no">조금 이따 갈래요</button>`, did);
+}
+function askWipe() {
+  modal('<h2>정말 처음부터 할까요?</h2><p>레벨, 장비, 환생까지 모두 지워지고 되돌릴 수 없어요.</p><button class="big" data-m="no">안 지울래요</button><button class="mini" data-m="ok">모두 지우기</button>',
+    { no: closeModal, ok: () => { const set = s.set; try { D.wipe(db); } catch { toast('지우지 못했어요'); return; } s = K.newState(Date.now()); s.set = set; b = K.newBattle(s); lastWall = Date.now(); store(); closeModal(); tab = 'up'; render(true); } });
+}
+function intro() {
+  modal(`<h2>방치 용사</h2><p>용사는 <b>저절로</b> 싸워요.<br>맨 아래 <b>큰 버튼</b>만 눌러도<br>끝까지 갈 수 있어요.</p><p class="note">꺼 두어도 8시간까지 돈을 벌어 와요.</p><button class="big" data-m="ok">모험 시작</button>`,
+    { ok: () => { s.tip = 1; s.gold += 10; store(); closeModal(); } });
+}
+
+// ---------- 칸 ----------
+const PANELS = {
+  up() {
+    const d = K.derive(s), val = [F(d.atk), F(d.hp), (d.crit * 100).toFixed(1) + '%'];
+    return K.UPS.map((u, i) => { const L = s.up[i], c = K.upCost(i, L), full = L >= u.max;
+      return `<div class="row">${icon(4, i === 0 ? 5 : i === 1 ? 4 : 3)}<div><b>${u.name} ${val[i]}</b><small>Lv ${L}${full ? '' : i < 2 ? ` · 2배까지 ${25 - L % 25}번` : ' · 2배 피해가 날 확률'}</small></div><button class="buy ${full || s.gold < c ? 'off' : ''}" data-a="up${i}">${full ? '최고' : `올리기<small>돈 ${F(c)}</small>`}</button></div>`; }).join('');
+  },
+  gear() {
+    const d = s.eq.t && s.eq.t[0], eq = { w: s.eq.w, a: s.eq.a, r: d === 'r' ? s.eq.t[1] : -1, n: d === 'n' ? s.eq.t[1] : -1 };
+    const eff = { w: '공격', a: '체력', r: '돈', n: '공격' };
+    return `<span class="note">같은 것 3개가 모이면 한 등급 위 1개로 합쳐져요</span><div class="line tight"><span class="note">하나만 껴요</span><button class="mini ${d === 'n' ? 'on' : ''} ${K.topOf(s, 'n') < 0 ? 'off' : ''}" data-a="eqn">목걸이(공격)</button><button class="mini ${d === 'r' ? 'on' : ''} ${K.topOf(s, 'r') < 0 ? 'off' : ''}" data-a="eqr">반지(돈)</button></div>` + Object.keys(K.SLOTS).map((k) => { const m = eq[k] >= 0 ? K.itemMul(k, eq[k], s.items[k][eq[k]]) : 1;
+      return `<div class="gear"><b>${K.SLOTS[k]}<small>${eq[k] >= 0 ? `${eff[k]} ${F(m)}배` : '안 낌'}</small></b>${s.items[k].map((c, t) => `<div data-a="cell${k}${t}" class="cell ${c ? '' : 'no'} ${eq[k] === t ? 'eq' : ''}" title="${K.GRADES[t]} ${K.SLOTS[k]}">${gear(k, t)}${c ? `<s>${F(c)}</s>` : ''}</div>`).join('')}</div>`; }).join('');
+  },
+  re() {
+    const can = K.canRebirth(s), n = K.stonesFor(s.run);
+    return `<div class="row">${icon(4, 6)}<div><b>환생석 ${F(s.stones)}개</b><small>${can ? `지금 환생하면 +${n}개` : `서리 용을 ${s.rebirths ? '다시 ' : ''}이기면 ${s.rebirths ? '또 ' : ''}환생해요`}</small></div><button class="buy ${can ? '' : 'off'}" data-a="rebirth">환생</button></div>`
+      + `<div class="tals">${K.TALENTS.map((t, i) => { const c = K.talCost(s, i), L = s.tal[i], v = (n) => (i === 3 ? `${1 + 2 * n}단계` : `${(i === 2 ? K.C.talGold : K.C.talG) ** n < 100 ? +((i === 2 ? K.C.talGold : K.C.talG) ** n).toFixed(1) : F((i === 2 ? K.C.talGold : K.C.talG) ** n)}배`), full = !Number.isFinite(c);
+        return `<button class="buy ${s.stones >= c ? '' : 'off'}" data-a="tal${i}">${t.name}<small>${['공격', '체력', '돈', '시작'][i]} ${v(L)}${full ? '' : ` → ${v(L + 1)}`}</small><small>${full ? '최고' : `환생석 ${c}개`}</small></button>`; }).join('')}</div>`;
+  },
+  more() {
+    const R = K.rulesOf(s.loop), kind = ['공격', '체력', '돈'];
+    return `<p class="note"><b>${F(s.loop)}번째 굴레</b> · 모두 ${F(K.total(s))}판째${R.length ? '<br>' + R.map((r) => `<b>${r.name}</b> ${r.text}`).join('<br>') : ' · 100판을 깨면 다음 굴레가 열려요'}</p>
+      <div class="pets">${K.PETS.map((p, i) => `<button class="${s.pets[i] ? '' : 'no'}" data-a="pet${i}" aria-label="${p[1]}"><i style="background-image:url(assets/mon/${p[0]}.png)"></i>${s.pets[i] ? `<s>${F(s.pets[i])}</s>` : ''}</button>`).join('')}</div>
+      <p class="note">펫: ${kind.map((k, i) => `${k} ${+K.petMul(s, i).toFixed(1)}배`).join(' · ')}${s.bless.some(Boolean) ? `<br>축복: ${K.BLESS.map((x, i) => (s.bless[i] ? `${x.name.replace('의 축복', '').replace(' 축복', '')} ${F(s.bless[i])}` : '')).filter(Boolean).join(' · ')}` : ''}</p><div class="line"><button class="mini ${s.set.snd ? 'on' : ''}" data-a="snd">효과음 ${s.set.snd ? '켬' : '끔'}</button><button class="mini ${s.set.mus ? 'on' : ''}" data-a="mus">음악 ${s.set.mus ? '켬' : '끔'}</button><button class="mini ${s.auto ? 'on' : ''} ${s.lives ? '' : 'off'}" data-a="auto">필살기 자동 ${s.auto ? '켬' : '끔'}</button></div>
+      ${s.lives ? '' : '<span class="note">「필살기 자동」은 첫 환생 뒤에 열려요.</span>'}<p class="note">필살기: ${K.SKILLS.map((k) => `<b>${k.name}</b> ${k.text}`).join(' · ')}</p><p class="note">잡은 보스 ${F(s.bosses)} · 환생 ${F(s.lives)}번</p>
+      <p class="note">꺼 둔 동안에는 켜 둘 때의 절반쯤 벌어요(8시간까지).</p><p class="note">기록은 이 폰에만 저장돼요. 인터넷 기록을 지우면 함께 지워져요.</p><div class="line"><button class="mini" data-a="wipe">처음부터 다시</button><span class="note">버전 ${VERSION}</span></div>`;
+  },
+};
+const TABS = { up: '강화', gear: '장비', re: '환생', more: '모음' };
+function bigInfo() {
+  const a = b.mob && b.mob.boss ? 'fight' : K.nextAction(s);
+  if (a === 'loop') return [a, '다음 굴레로!', '축복 하나를 골라 더 강해져요', 'boss'];
+  if (a === 'fight' && b.warn > 0 && b.cd[1] <= 0) return [a, '지금 방패!', '큰 공격이 와요', 'boss'];
+  if (a === 'fight' && K.pickSkill(s, b) < 0 && b.cd[1] <= 0) return [a, '방패 준비…', '느낌표가 뜨면 누르세요', 'wait'];
+  if (a === 'fight') return K.pickSkill(s, b) >= 0 ? ['fight', '필살기 쓰기!', '누를 때마다 하나씩 나가요', 'boss'] : ['fight', '필살기 모으는 중…', '용사가 보스와 싸우고 있어요', 'wait'];
+  if (tab === 'gear' && K.mergeable(s)) return ['merge', '장비 합치기', '같은 것 3개가 모였어요', ''];
+  if (a === 'boss') return [a, `보스 도전! ${view.bossName(s.stage + 1)}`, K.bossChance(s) >= 1.2 ? '이길 수 있을 것 같아요' : '필살기를 쓰면 해볼 만해요', 'boss'];
+  if (a === 'merge') return [a, '장비 합치기', '같은 것 3개가 모였어요', ''];
+  if (a === 'talent') return tab === 're' ? [a, '골고루 키우기', '직접 고르려면 노란 버튼을 누르세요', ''] : [a, '환생석 쓰기', '무엇을 키울지 골라 보세요', ''];
+  if (a === 'rebirth') return [a, '환생할 때가 됐어요', `환생석 ${K.stonesFor(s.run)}개를 받고 더 강해져요`, ''];
+  if (a === 'grow') return [a, '강해지기', '가진 돈으로 골고루 올려요', ''];
+  const i = K.nextBuy(s); return ['wait', '돈 모으는 중…', i < 0 ? '강화를 모두 마쳤어요' : `${K.UPS[i].name} 올리기까지 ${F(Math.max(0, K.upCost(i, s.up[i]) - s.gold))}`, 'wait'];
+}
+const put = (el, v) => { if (el._v !== v) { el._v = v; el.innerHTML = v; } };
+function render(force) {
+  put($('#stage'), K.stageName(s.stage)); put($('#gold'), F(s.gold)); put($('#best'), [s.loop > 1 ? `${F(s.loop)}굴레` : '', s.rebirths ? `환생 ${F(s.rebirths)}` : ''].filter(Boolean).join(' · '));
+  const h = PANELS[tab](); if (force || h !== html) { const p = $('#panel'), y = p.scrollTop; html = h; p.innerHTML = h; p.scrollTop = force === 'tab' ? 0 : y; }
+  put($('#tabs'), Object.keys(TABS).map((k) => `<button class="${tab === k ? 'on' : ''} ${(k === 'gear' && K.mergeable(s)) || (k === 're' && (K.canTalent(s) || K.wantRebirth(s))) ? 'dot' : ''}" data-t="${k}">${TABS[k]}</button>`).join(''));
+  const [act, t1, t2, cls] = bigInfo(), g = $('#big'); g.dataset.a = act; g.className = cls; put(g, `${t1}<small>${t2}</small>`);
+  const n = (s.stage - 1) % 10, p = Math.round(s.kills / K.C.kills * 100); put($('#dots'), Array.from({ length: 10 }, (_, i) => `<i class="${i === 9 ? 'b' : ''} ${i < n ? 'on' : ''} ${i === n && i < 9 ? 'now' : ''}" style="--p:${p}%"></i>`).join(''));
+}
+function live() {
+  const bb = $('#boss'), m = b.mob; bb.hidden = !(m && m.boss);
+  if (m && m.boss) { put(bb.children[0], view.bossName(s.stage)); put(bb.children[1], Math.ceil(K.timeOf(s) - b.boss) + '초'); put($('#trick'), K.trickOf(s).text); if (b.warn > 0 !== warnOn) { warnOn = b.warn > 0; uiAt = 0; } bb.querySelector('.bar i').style.width = Math.max(0, m.hp / m.max * 100) + '%'; }
+  const h = $('#hold'); h.hidden = !(s.hold > 0 && !(m && m.boss)); if (!h.hidden) put(h, `힘을 모으는 중 · ${Math.ceil(s.hold)}초 뒤 저절로 다시 도전`);
+  $('#try').hidden = !(K.bossReady(s) && !(m && m.boss) && $('#big').dataset.a !== 'boss');
+  document.querySelectorAll('#skills button').forEach((x, i) => { const c = b.cd[i]; x.children[2].style.height = c / K.SKILLS[i].cd * 100 + '%'; put(x.children[3], c > 0 ? Math.ceil(c) : ''); });
+}
+
+// ---------- 누르기 ----------
+function act(a) {
+  A.init(); wake(); if (modalOn && s.pending) return;
+  if (a === 'fight') { const i = K.pickSkill(s, b); if (i >= 0) skill(i); else toast(b.cd[1] <= 0 ? '방패는 느낌표가 뜰 때 써요' : '필살기가 차오르는 중이에요'); return; }
+  if (a === 'loop') { askLoop(); return; }
+  if (a.startsWith('up')) { if (K.buy(s, +a[2], 1)) { A.sfx('level', .5); store(); } else toast('돈이 조금 모자라요'); }
+  else if (a === 'grow') { const g = K.buyAll(s); if (g.some(Boolean)) { A.sfx('level', .8); toast(K.UPS.map((u, i) => (g[i] ? `${u.name} +${g[i]}` : '')).filter(Boolean).join('  ')); store(); } }
+  else if (a === 'merge') { const m = K.mergeAll(s); if (m.length) { const t = m.reduce((x, y) => (y[1] > x[1] ? y : x)); A.sfx('item'); toast(`${K.GRADES[t[1]]} ${K.SLOTS[t[0]]} 완성!`); tab = 'gear'; store(); } }
+  else if (a === 'boss') { if (K.startBoss(s, b)) { A.sfx('roar'); store(); } else toast('몬스터를 조금 더 잡으면 보스가 나와요'); }
+  else if (a === 'talent') { if (tab !== 're') tab = 're'; else if (K.buyTalents(s)) { A.sfx('level'); toast('골고루 키웠어요'); tab = 'up'; store(); } }
+  else if (a === 'rebirth') { tab = 're'; if (K.canRebirth(s)) askRebirth(); else toast(`${K.stageName(20)}의 서리 용을 먼저 이겨야 해요`); }
+  else if (a.startsWith('tal')) { if (K.buyTalent(s, +a[3])) { A.sfx('level'); store(); } else toast('환생석이 모자라요'); }
+  else if (a === 'eqn' || a === 'eqr') { if (K.equipTrinket(s, a[2])) { A.sfx('item'); store(); } else toast('아직 없어요. 몬스터를 잡으면 나와요'); }
+  else if (a.startsWith('pet')) { const i = +a.slice(3), p = K.PETS[i], n = s.pets[i]; toast(n ? `${p[1]} ${F(n)}마리: ${['공격', '체력', '돈'][p[2]]} +${F(K.soft(n, 60) * 10)}%` : `${K.BOSSES[i][1]}을(를) 이기면 만나요`.replace('을(를)', (K.BOSSES[i][1].charCodeAt(K.BOSSES[i][1].length - 1) - 0xac00) % 28 ? '을' : '를')); }
+  else if (a.startsWith('cell')) { const k = a[4], t = +a[5], n = s.items[k][t], nm = `${K.GRADES[t]} ${K.SLOTS[k]}`; toast(n ? `${nm} ${F(n)}개. 제일 좋은 것을 저절로 껴요` : `${nm}: 아직 없어요`); }
+  else if (a === 'snd' || a === 'mus') { s.set[a] = !s.set[a]; A.setOn(s.set.snd, s.set.mus); store(); }
+  else if (a === 'auto') { if (s.lives) { s.auto = !s.auto; store(); } else toast('첫 환생 뒤에 열려요'); }
+  else if (a === 'wipe') askWipe();
+  else if (a === 'wait') toast('조금만 기다리면 올릴 수 있어요');
+  render(true);
+}
+function skill(i) { A.init(); wake(); if (K.useSkill(s, b, i)) { A.sfx(i ? 'skill' : 'slam', 1); if (!(s.tip & 2 << i)) { s.tip |= 2 << i; toast(`${K.SKILLS[i].name}: ${['공격의 12배로 세게 베요', '5초 동안 안 다쳐요', '8초 동안 2배 빨리 쳐요'][i]}`); } } else toast(b.down > 0 ? '용사가 일어나는 중이에요' : b.cd[i] > 0 ? `${K.SKILLS[i].name}: ${Math.ceil(b.cd[i])}초 뒤에 쓸 수 있어요` : '몬스터가 앞에 있을 때 눌러 주세요'); live(); }
+
+// ---------- 흐름 ----------
+function events(ev) {
+  for (const e of ev) {
+    view.on(e, F);
+    if (e.e === 'hit') A.sfx(e.crit ? 'crit' : 'hit', .5, 90); if (e.e === 'hurt') A.sfx('hurt', .35, 300); if (e.e === 'kill') { A.sfx('die', .5); A.sfx('coin', .35, 120); }
+    if (e.e === 'item') { A.sfx('item', .8); toast(`${K.GRADES[e.item[1]]} ${K.SLOTS[e.item[0]]}을(를) 주웠어요`.replace(/(칼|갑옷)을\(를\)/, '$1을').replace(/(반지|목걸이)을\(를\)/, '$1를')); }
+    if (e.e === 'clear') { A.sfx('level'); toast(e.stage >= 100 ? '마왕을 이겼다! 다음 굴레가 열렸어요' : e.stage === 20 && !s.lives ? '이겼다! 이제 「환생」이 열렸어요' : `${K.stageName(s.stage)}(으)로 나아갑니다!`.replace('(으)로', '로')); store(); }
+    if (e.e === 'pet') setTimeout(() => toast(e.n > 1 ? `${K.PETS[e.i][1]}이(가) 자랐어요! ${F(e.n)}마리`.replace('이(가)', josa(K.PETS[e.i][1])) : `새 펫 ${K.PETS[e.i][1]}! 이제 함께 다녀요`), 2000);
+    if (e.e === 'warn') A.sfx('roar', .7); if (e.e === 'crack') A.sfx('crit'); if (e.e === 'revive' || e.e === 'shell') A.sfx('skill', .7); if (e.e === 'freeze') A.sfx('hurt', .6);
+    if (e.e === 'lose') toast(e.boss ? (e.why === 'time' ? '시간이 다 됐어요. 잃은 건 없으니 더 키워 봐요' : '아깝다! 잃은 건 없으니 더 키워 봐요') : '졌어요. 잃은 건 없으니 한 단계 뒤에서 힘을 모아요');
+  }
+}
+function frame(id) {
+  if (!playing || id !== loop) return; requestAnimationFrame(() => frame(id)); wake();
+  const n = performance.now(); let dt = Math.min(.25, (n - lastPerf) / 1000); lastPerf = n;
+  if (!modalOn) { const ev = []; for (let r = dt; r > 0; r -= .05) K.tick(s, b, Math.min(r, .05), rng, ev); if (ev.length) events(ev); }
+  A.music(b.mob && b.mob.boss ? 'mb' : 'm' + (K.areaOf(s.stage) + 1));
+  view.draw(s, b, dt); live(); if (n - uiAt > 200) { uiAt = n; render(); } if (n - saveAt > 5000) store();
+}
+function begin() { if (playing) return; playing = true; lastPerf = performance.now(); const id = ++loop; requestAnimationFrame(() => frame(id)); }
+function hidden() { if (document.hidden) { if (playing) { wake(); store(); playing = false; } A.pause(); } else { A.resume(); if (s) { wake(); begin(); } } }
+const onlyMe = () => new Promise((ok) => { if (!navigator.locks) return ok(true); navigator.locks.request('srhero', { ifAvailable: true }, (l) => { ok(!!l); return l ? new Promise(() => {}) : null; }).catch(() => ok(true)); });
+
+async function main() {
+  let me = false; for (let i = 0; i < 4 && !me; i++) { me = await onlyMe(); if (!me) await new Promise((r) => setTimeout(r, 400)); }
+  if (!me) { modal('<h2>다른 창에서 하고 있어요</h2><p>먼저 열어 둔 창을 닫고 다시 눌러 주세요.</p><button class="big" data-m="ok">다시 확인</button>', { ok: () => location.reload() }); return; }
+  const now = Date.now(), r = D.load(db, now);
+  await loadArt(K.areaOf(r.s.stage));
+  if (r.from === 'broken') await new Promise((ok) => modal('<h2>저장을 읽지 못했어요</h2><p>기록이 깨져 있어요. 원래 기록은 따로 보관해 둘게요.</p><button class="big" data-m="re">다시 읽어 보기</button><button class="mini" data-m="ok">새로 시작하기</button>', { re: () => location.reload(), ok: () => { closeModal(); ok(); } }));
+  try { db.setItem('srhero.owner', ME); } catch { /* store()가 알려 줌 */ }
+  s = r.s; lastWall = now;
+  const got = K.settle(s, now, rng); b = K.newBattle(s); view = makeView($('#cv')); A.setOn(s.set.snd, s.set.mus);
+  $('#skills').innerHTML = K.SKILLS.map((k, i) => `<button aria-label="${k.name}: ${k.text}">${icon(4, i)}<span>${k.name}</span><u></u><em></em></button>`).join('');
+  document.querySelectorAll('#skills button').forEach((x, i) => x.addEventListener('click', () => skill(i)));
+  $('#panel').addEventListener('click', (e) => { const x = e.target.closest('[data-a]'); if (x) act(x.dataset.a); });
+  $('#tabs').addEventListener('click', (e) => { const x = e.target.closest('[data-t]'); if (x) { A.init(); tab = x.dataset.t; render('tab'); } });
+  $('#try').addEventListener('click', () => act('boss'));
+  $('#big').addEventListener('click', () => act($('#big').dataset.a));
+  addEventListener('resize', () => view.size()); document.addEventListener('visibilitychange', hidden); addEventListener('pagehide', () => { if (playing) { wake(); store(); } });
+  store(); render(true); begin();
+  if (r.from === 'bak') toast('마지막 저장이 깨져서 바로 앞 저장으로 이어 가요'); if (r.from === 'blocked') toast('이 브라우저는 저장을 막고 있어요');
+  if (got || s.pending) showReward(); else if (!s.tip) intro();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('serviceWorker' in navigator && !new URLSearchParams(location.search).has('nosw')) {
+    const had = !!navigator.serviceWorker.controller; let done = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !done) { done = true; wake(); if (store()) location.reload(); } });
+    navigator.serviceWorker.register('sw.js').then((g) => { if (g.waiting && had) g.waiting.postMessage('skip'); }).catch(() => {});   // 새 버전은 다음에 켤 때 바뀜
+  }
+  window.__hero = { get s() { return s; }, set s(v) { s = v; b = K.newBattle(s); }, get b() { return b; }, K, D, render, store, step: (sec) => { for (let t = 0; t < sec; t += .05) events(K.tick(s, b, .05, rng)); render(true); } };
+}
+main();

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>방치 용사</title><meta name="theme-color" content="#2b1d18">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="stylesheet" href="style.css"></head>
+<body><main id="app">
+  <header><div><b id="stage"></b><span id="best"></span><span id="save" hidden>저장 안 됨!</span></div><div class="gold"><i class="it" style="background-position:-168px -96px"></i><b id="gold">0</b></div></header>
+  <section id="field"><canvas id="cv"></canvas>
+    <div id="dots" aria-hidden="true"></div>
+    <div id="boss" hidden><b></b><span></span><div class="bar"><i></i></div><small id="trick"></small></div>
+    <div id="hold" hidden></div><button id="try" data-a="boss" hidden>보스 도전</button>
+    <div id="skills"></div>
+  </section>
+  <section id="panel"></section>
+  <nav id="tabs"></nav>
+  <button id="big"></button>
+</main>
+<div id="modal" hidden></div><div id="toast" role="status"></div>
+<script type="module" src="js/ui.js"></script></body></html>
