@@ -34,4 +34,6 @@ header{display:flex;justify-content:space-between;align-items:center;padding:8px
 #modal p{word-break:keep-all}
 .pets{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;max-width:440px;margin:4px 0}.pets button{position:relative;height:38px;background:#fff8e6;border:2px solid var(--line);border-radius:7px;overflow:hidden;min-width:0;padding:0}.pets i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-28px 0 0 -24px;transform:scale(.8);background-size:1056px 48px;image-rendering:pixelated}.pets .no i{filter:brightness(0);opacity:.25}.pets s{position:absolute;right:1px;bottom:0;text-decoration:none;font-size:13px;font-weight:800;background:rgba(255,248,230,.9);padding:0 2px;border-radius:3px}
 .buy.wide{display:block;width:calc(100% - 12px);margin:8px 6px;font-size:17px;min-height:56px}
-#trick{position:absolute;left:0;top:100%;margin-top:5px;font-size:14px;font-weight:800;color:#fff;background:rgba(43,29,24,.85);border-radius:8px;padding:2px 8px;white-space:nowrap}#trick:empty{display:none}
+#trick{position:absolute;left:0;top:100%;margin-top:5px;font-size:14px;font-weight:800;color:#fff;background:rgba(43,29,24,.85);border-radius:8px;padding:2px 8px;text-align:left;word-break:keep-all}#trick:empty{display:none}
+#daily{position:absolute;top:84px;left:12px;min-height:44px;padding:0 14px;border-radius:12px;background:var(--gold);border:0;border-bottom:4px solid #c8922a;color:var(--ink);font-size:14px;font-weight:800}@media (max-height:680px){#daily{top:80px}}
+#tabs.off button{visibility:hidden}

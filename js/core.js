@@ -19,6 +19,22 @@ export const TRICKS = [
   { revive: 1, f: .75, text: '한 번 되살아나요' }, { fury: 1, f: .75, text: '반쯤 지면 빨라져요' }, { dodge: 1, f: .67, text: '분노 중엔 못 피해요' }, { heal: 1, f: .8, text: '회오리로 회복을 끊어요' },
   { time: 28, f: .8, text: '시간이 짧아요!' }, { shell: 1, heavy: 1, f: .35, text: '껍질은 회오리, 느낌표는 방패' },
 ];
+/** 2굴레부터 보스마다 하나 더 배우는 기술. 얼림과 큰 공격은 같은 시계를 써서 함께 안 나옴 */
+export const EXTRA = [{ heavy: 1, f: .7 }, { shell: 1, f: .5 }, { revive: 1, f: .75 }, { fury: 1, f: .75 }, { dodge: 1, f: .67 }, { heal: 1, f: .8 }];
+// 기술이 두세 개일 때의 짧은 안내: 작은 폰에서도 한 줄이라 느낌표를 안 가림
+const TIP = { shell: '껍질→회오리', heavy: '느낌표→방패', freeze: '느낌표→방패', dodge: '피하면→분노', heal: '회복→회오리', revive: '되살아남', fury: '지치면 빨라짐', time: '시간 짧음' };
+const tips = (T) => Object.keys(TIP).filter((k) => T[k]).map((k) => TIP[k]).filter((x, i, a) => a.indexOf(x) === i).join(' · ');
+const mixed = new Map();
+/** 지역과 굴레로만 정해지는 보스 기술 */
+export function trickAt(a, loop) {
+  const T = TRICKS[a]; if (loop < 2) return T;
+  const pool = EXTRA.filter((x) => Object.keys(x).every((k) => k === 'f' || !T[k]) && !(T.freeze && x.heavy)), i = (a + loop - 2) % pool.length, key = a * 10 + i;
+  if (!mixed.has(key)) { const x = pool[i]; mixed.set(key, { ...T, ...x, f: T.f * x.f, text: tips({ ...T, ...x }) }); }
+  return mixed.get(key);
+}
+export const MOODS = ['맑은 날', '노을', '별밤', '눈 오는 날', '비 오는 날', '안개', '꽃바람'];
+/** 세상 모습: 1굴레는 맑음, 2굴레부터 여섯 가지가 돌아감 */
+export const moodOf = (loop) => (loop < 2 ? 0 : 1 + (loop - 2) % 6);
 /** 굴레 규칙: 2굴레부터 하나씩, 9굴레부터 두 개씩 */
 export const RULES = [
   { name: '단단한 굴레', text: '몬스터 체력 1.5배, 돈 1.5배', hp: 1.5, gold: 1.5 }, { name: '사나운 굴레', text: '몬스터 공격 1.5배, 장비 2배', atk: 1.5, drop: 2 },
@@ -27,7 +43,7 @@ export const RULES = [
   { name: '바람 굴레', text: '걷는 시간 절반, 필살기 대기 1.3배', walk: .5, cd: 1.3 },
 ];
 export const rulesOf = (loop) => (loop < 2 ? [] : loop < 9 ? [RULES[(loop - 2) % 7]] : [RULES[(loop - 2) % 7], RULES[(loop - 2 + 1 + Math.floor(loop / 7) % 6) % 7]]);
-export const ruleMul = (s, k) => rulesOf(s.loop).reduce((a, r) => a * (r[k] || 1), 1);
+export const ruleMul = (s, k) => s.ch ? 1 : rulesOf(s.loop).reduce((a, r) => a * (r[k] || 1), 1);
 export const BLESS = [
   { name: '힘의 축복', text: '공격 1.5배' }, { name: '몸의 축복', text: '체력 1.5배' }, { name: '돈의 축복', text: '버는 돈 1.8배' }, { name: '손재주 축복', text: '필살기 대기 8% 짧게' }, { name: '사냥꾼 축복', text: '장비가 절반 더 나옴' },
 ];
@@ -57,7 +73,7 @@ export const SKILLS = [
 const zeros = (n) => Array(n).fill(0);
 export function newState(now = 0) {
   return { v: 1, gold: 0, stage: 1, run: 1, best: 1, kills: 0, hold: 0, up: [0, 0, 0], items: { w: zeros(8), a: zeros(8), r: zeros(8), n: zeros(8) },
-    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, set: { snd: true, mus: true } };
+    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, set: { snd: true, mus: true } };
 }
 export const isBoss = (s) => s % C.areaLen === 0;
 export const areaOf = (s) => Math.floor((s - 1) / C.areaLen) % C.areas;
@@ -183,11 +199,11 @@ function spawn(s, rng) {
 export const bossNext = (s) => isBoss(s.stage + 1);
 /** 보스 앞에서 [보스 도전]을 기다리는 중인가 */
 export const bossReady = (s) => bossNext(s) && s.kills >= C.kills && !s.gate;
-export const trickOf = (s, stage = s.stage) => (isBoss(stage) ? TRICKS[areaOf(stage)] : TRICKS[0]);
-export const timeOf = (s, stage = s.stage) => Math.min(C.bossTime, trickOf(s, stage).time || 99, rulesOf(s.loop).reduce((a, r) => Math.min(a, r.time || 99), 99));
+export const trickOf = (s, stage = s.stage) => (s.ch ? s.ch.T : isBoss(stage) ? trickAt(areaOf(stage), s.loop) : TRICKS[0]);
+export const timeOf = (s, stage = s.stage) => s.ch ? DAILY.time : Math.min(C.bossTime, trickOf(s, stage).time || 99, rulesOf(s.loop).reduce((a, r) => Math.min(a, r.time || 99), 99));
 /** 큰 버튼이 쓸 필살기. -1이면 아껴 둠 */
 export function pickSkill(s, b) {
-  const T = b.mob && b.mob.boss ? TRICKS[areaOf(s.stage)] : TRICKS[0], on = (i) => b.cd[i] <= 0, save = T.heavy || T.freeze;
+  const T = b.mob && b.mob.boss ? trickOf(s) : TRICKS[0], on = (i) => b.cd[i] <= 0, save = T.heavy || T.freeze;
   if (b.warn > 0 && on(1)) return 1;
   if (b.shell && on(0)) return 0;
   if (on(2)) return 2;
@@ -216,7 +232,7 @@ function lose(s, b, ev, why) {
   s.hold = wasBoss && s.best <= k + 1 ? 0 : C.retry;   // 처음 만난 보스는 언제든 다시 누를 수 있음
 }
 function hitMob(s, b, d, mul, rng, ev) {
-  const T = b.mob.boss ? TRICKS[areaOf(s.stage)] : TRICKS[0];
+  const T = b.mob.boss ? trickOf(s) : TRICKS[0];
   if (mul > 1) { if (b.shell) { b.shell = 0; b.shellT = 0; ev.push({ e: 'crack' }); } b.cut = 6; }
   else if (T.dodge && !(b.rage > 0) && ++b.n % 3 === 0) { ev.push({ e: 'miss' }); return; }
   const crit = rng() < d.crit, dmg = d.atk * mul * (crit ? 2 : 1) * (b.shell ? 1 / 3 : 1);
@@ -253,7 +269,7 @@ export function tick(s, b, dt, rng, ev = []) {
   let slow = 1;
   if (b.mob.boss) {
     b.boss += dt; if (b.boss >= timeOf(s)) { lose(s, b, ev, 'time'); return ev; }
-    const T = TRICKS[areaOf(s.stage)]; b.cut = Math.max(0, b.cut - dt);
+    const T = trickOf(s); b.cut = Math.max(0, b.cut - dt);
     if (T.shell && !b.shell && (b.shellT = (b.shellT || 0) + dt) >= 14) { b.shell = 1; b.shellT = 0; ev.push({ e: 'shell' }); }
     if (T.heal && b.cut <= 0) b.mob.hp = Math.min(b.mob.max, b.mob.hp + b.mob.max * .01 * dt);
     if (T.fury && b.mob.hp < b.mob.max / 2) slow = 2;
@@ -273,6 +289,31 @@ export function tick(s, b, dt, rng, ev = []) {
     else { b.hp -= b.mob.atk; ev.push({ e: 'hurt', dmg: b.mob.atk }); if (b.hp <= 0) lose(s, b, ev, 'down'); }
   }
   return ev;
+}
+
+// ---------- 오늘의 도전 ----------
+// 본 상태를 복사한 사본으로 싸운다(저장 안 함). 보스는 지금 내 힘에 맞춰지므로 언제 해도 솜씨가 승부
+export const DAILY = { time: 60, open: 11, kinds: [
+  { name: '큰 주먹', T: { heavy: 1 }, k: 1.4 }, { name: '꽁꽁 바람', T: { freeze: 1, fury: 1 }, k: 1.3 }, { name: '단단한 껍질', T: { shell: 1 }, k: 1.4 }, { name: '불사신', T: { revive: 1, heavy: 1 }, k: 1.1 },
+  { name: '날쌘돌이', T: { dodge: 1, fury: 1 }, k: 1.35 }, { name: '회복의 샘', T: { heal: 1, shell: 1 }, k: 1.1 }, { name: '껍질 주먹', T: { shell: 1, heavy: 1 }, k: 1.35 },
+] };
+/** 폰 현지 날짜의 날 번호 */
+export const dayOf = (ms) => { const d = new Date(ms); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
+export const dailyInfo = (day) => { const k = DAILY.kinds[day % 7]; return { boss: day % 10, kind: k, text: tips(k.T) }; };
+/** 오늘 도전할 수 있나. 시계를 멀리 앞으로 돌렸다 되돌렸으면 오늘만 쉬고 다시 열림 */
+export function dailyOpen(s, day) { if (s.day > day + 1) s.day = day; return (s.best >= DAILY.open || s.loop > 1) && s.day < day; }
+export function startDaily(s, day) {
+  if (!dailyOpen(s, day)) return null;
+  const i = dailyInfo(day), c = JSON.parse(JSON.stringify(s)); c.pending = null; c.gate = 0; c.auto = false; c.stage = (i.boss + 1) * 10; c.best = C.stageMax; c.ch = { day, T: { ...i.kind.T, f: 1, text: i.text } };
+  const b = newBattle(c), d = derive(c), hp = Math.min(1e300, d.atk * (1 + d.crit) / C.heroGap * DAILY.time * i.kind.k);
+  b.shell = i.kind.T.shell ? 1 : 0; b.mob = { kind: BOSSES[i.boss][0], boss: true, hp, max: hp, atk: d.hp / 50, gold: 0 };
+  return { s: c, b, day };
+}
+/** 이긴 상: 가 본 판에서 나오는 가장 좋은 등급을 같은 것 3개(합치면 한 등급 위). 하루 한 번 */
+export function winDaily(s, day, rng) {
+  if (!dailyOpen(s, day)) return null;
+  const k = 'warn'[Math.min(3, Math.floor(rng() * 4))], t = dropTier(s.loop > 1 ? C.stageMax : s.best, 0);
+  s.items[k][t] += 3; s.day = day; s.wins++; autoEquip(s); return [k, t];
 }
 
 // ---------- 자리 비움 ----------
