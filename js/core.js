@@ -51,6 +51,26 @@ export const BLESS = [
 export function blessChoices(s) { const o = []; for (let i = 0; o.length < 3; i++) { const k = (s.loop + i) % 5; if (!(k === 3 && s.bless[3] >= 5)) o.push(k); } return o; }
 export const PETS = [['jelly', '젤리', 0], ['icesprite', '얼음 요정', 1], ['ember', '불씨', 0], ['hopfrog', '깡총새', 2], ['wisp', '꼬마 유령', 1], ['eye', '눈알이', 0], ['reedturtle', '거북이', 1], ['sporemoth', '포자 나방', 2], ['nightwing', '붉은 매', 0], ['tw3a', '보라 눈알', 2]];
 export const petMul = (s, kind) => 1 + C.petUp * PETS.reduce((a, p, i) => a + (p[2] === kind ? soft(s.pets[i], 60) : 0), 0);
+// 데리고 다니는 펫의 기술. every: 몬스터가 앞에 있는 시간으로 몇 초마다, quick: 레벨이 오르면 더 자주, v: 값(레벨 1). 세기는 레벨 10에서 1.9배
+export const PET_SKILLS = [
+  { name: '박치기', every: 10, v: 3, text: (v) => `10초마다 공격의 ${v.toFixed(1)}배로 들이받아요` }, { name: '꽁꽁', every: 10, v: 1.5, text: (v) => `10초마다 몬스터의 보통 공격을 ${v.toFixed(1)}초 멈춰요` },
+  { name: '불똥', every: 10, v: 4.5, text: (v) => `보스와 싸울 때 10초마다 공격의 ${v.toFixed(1)}배로 태워요` }, { name: '돈 줍기', v: .25, text: (v) => `몬스터를 잡으면 ${pct(v)} 확률로 돈이 2배예요` },
+  { name: '응원', every: 20, v: .25, text: (v) => `체력이 절반 아래면 ${pct(v)} 채워 줘요(20초마다)` }, { name: '급소 보기', every: 5, quick: 1, v: 1, text: (v) => `${(5 / v).toFixed(1)}초마다 꼭 치명타가 나와요` },
+  { name: '등껍질', every: 8, quick: 1, v: 1, text: (v) => `${(8 / v).toFixed(1)}초마다 보통 공격을 한 번 막아요` }, { name: '장비 찾기', v: .4, text: (v) => `장비가 ${pct(v)} 더 나와요` },
+  { name: '길잡이', v: .25, text: (v) => `걷는 시간이 ${pct(v)} 짧아요` }, { name: '시간 눈', v: .15, text: (v) => `필살기가 ${pct(v)} 빨리 차요` },
+];
+const pct = (v) => Math.round(v * 100) + '%';
+export const BOND = [0, 100, 400, 1200, 3000, 7000, 15000, 30000, 60000, 120000];
+export const petLv = (n) => BOND.reduce((a, x, i) => (n >= x ? i + 1 : a), 1);
+/** 데리고 다니는 펫. 안 골랐으면 가장 나중에 만난 펫, 없으면 -1 */
+export const buddyOf = (s) => (s.buddy >= 0 && s.pets[s.buddy] > 0 ? s.buddy : s.pets.reduce((a, n, i) => (n ? i : a), -1));
+export const petPower = (s, i) => PET_SKILLS[i].v * (1 + .1 * (petLv(s.bond[i]) - 1));
+/** 그 펫을 데리고 있으면 값, 아니면 0 */
+const withPet = (s, i) => (buddyOf(s) === i ? petPower(s, i) : 0);
+/** 펫이 보스에게 더 주는 피해 몫(내 공격 1에 대해). 도전 보스 체력에 더해 펫만으로는 못 이기게 함 */
+export function petShare(s, crit) { const c = Math.min(1, crit), eye = withPet(s, 5); return (withPet(s, 0) + withPet(s, 2)) / 10 * C.heroGap / (1 + c) + (eye ? Math.min(1, C.heroGap * eye / 5) * (1 - c) / (1 + c) : 0); }
+/** 함께 잡은 수를 더함. 레벨이 오르면 새 레벨, 아니면 0 */
+export function addBond(s, n) { const i = buddyOf(s); if (i < 0 || s.ch) return 0; const was = petLv(s.bond[i]); s.bond[i] = Math.min(1e9, s.bond[i] + n); const L = petLv(s.bond[i]); return L > was ? L : 0; }
 export const GRADES = ['나무', '무쇠', '강철', '황금', '서리', '용암', '용', '전설'];
 export const SLOTS = { w: '칼', a: '갑옷', r: '반지', n: '목걸이' };
 export const UPS = [
@@ -73,7 +93,7 @@ export const SKILLS = [
 const zeros = (n) => Array(n).fill(0);
 export function newState(now = 0) {
   return { v: 1, gold: 0, stage: 1, run: 1, best: 1, kills: 0, hold: 0, up: [0, 0, 0], items: { w: zeros(8), a: zeros(8), r: zeros(8), n: zeros(8) },
-    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, look: { c: -1, w: -1 }, set: { snd: true, mus: true } };
+    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, look: { c: -1, w: -1 }, buddy: -1, bond: zeros(10), set: { snd: true, mus: true } };
 }
 export const isBoss = (s) => s % C.areaLen === 0;
 export const areaOf = (s) => Math.floor((s - 1) / C.areaLen) % C.areas;
@@ -105,7 +125,7 @@ export function derive(s) {
     hp: (40 + 12 * s.up[1]) * lv(s.up[1]) * itemMul('a', e.a, it.a[e.a]) * C.talG ** s.tal[1] * C.lifeG ** Math.min(500, s.rebirths) * 1.5 ** bl(s, 1) * petMul(s, 1),
     crit: 0.05 + 0.005 * s.up[2],
     gold: trinket('r') * C.talGold ** s.tal[2] * 1.8 ** bl(s, 2) * petMul(s, 2),
-    drop: ruleMul(s, 'drop') * (1 + .5 * soft(s.bless[4], 15)), walk: ruleMul(s, 'walk'), cd: ruleMul(s, 'cd') * .92 ** s.bless[3],
+    drop: ruleMul(s, 'drop') * (1 + .5 * soft(s.bless[4], 15)) * (1 + withPet(s, 7)), walk: ruleMul(s, 'walk') * (1 - withPet(s, 8)), cd: ruleMul(s, 'cd') * .92 ** s.bless[3] * (1 - withPet(s, 9)),
   };
 }
 export const upCost = (i, L) => Math.ceil(UPS[i].base * UPS[i].g ** L);
@@ -197,7 +217,7 @@ export function ascend(s, k) {
 
 // ---------- 전투(0.05~0.1초씩) ----------
 export function newBattle(s) {
-  const b = { hp: derive(s).hp, walk: C.walk, mob: null, ht: 0, mt: 0, cd: [0, 0, 0], guard: 0, rage: 0, boss: 0, down: 0, ice: 0, warn: 0, next: 0, shellT: 0, shell: 0, cut: 0, n: 0 };
+  const b = { hp: derive(s).hp, walk: C.walk, mob: null, ht: 0, mt: 0, cd: [0, 0, 0], guard: 0, rage: 0, boss: 0, down: 0, ice: 0, warn: 0, next: 0, shellT: 0, shell: 0, cut: 0, n: 0, pt: 0, stun: 0, eye: 0 };
   return b;
 }
 function spawn(s, rng) {
@@ -224,7 +244,7 @@ export function pickSkill(s, b) {
 export function startBoss(s, b) { if (!bossReady(s)) return false; go(s, b, s.stage + 1); return true; }
 function go(s, b, stage) {
   s.stage = Math.max(1, Math.min(C.stageMax, stage)); s.kills = 0; if (s.stage > s.run) { s.run = s.stage; s.stall = 0; if (!isBoss(s.stage)) s.need = 0; } s.best = Math.max(s.best, s.stage);
-  b.hp = derive(s).hp; b.mob = null; b.walk = C.walk; b.boss = 0; b.ht = b.mt = 0; b.whirl = false; b.ice = b.warn = b.cut = b.n = b.next = b.shellT = 0; b.shell = trickOf(s).shell ? 1 : 0;
+  b.hp = derive(s).hp; b.mob = null; b.walk = C.walk; b.boss = 0; b.ht = b.mt = 0; b.whirl = false; b.stun = b.ice = b.warn = b.cut = b.n = b.next = b.shellT = 0; b.shell = trickOf(s).shell ? 1 : 0;
 }
 export function useSkill(s, b, i) {
   if (b.cd[i] > 0 || b.down > 0 || (i !== 1 && !b.mob)) return false;
@@ -245,15 +265,19 @@ function hitMob(s, b, d, mul, rng, ev) {
   const T = b.mob.boss ? trickOf(s) : TRICKS[0];
   if (mul > 1) { if (b.shell) { b.shell = 0; b.shellT = 0; ev.push({ e: 'crack' }); } b.cut = 6; }
   else if (T.dodge && !(b.rage > 0) && ++b.n % 3 === 0) { ev.push({ e: 'miss' }); return; }
-  const crit = rng() < d.crit, dmg = d.atk * mul * (crit ? 2 : 1) * (b.shell ? 1 / 3 : 1);
-  b.mob.hp -= dmg; ev.push({ e: 'hit', dmg, crit, big: mul > 1 });
+  const crit = rng() < d.crit || b.eye > 0, dmg = d.atk * mul * (crit ? 2 : 1) * (b.shell ? 1 / 3 : 1);
+  b.eye = 0; b.mob.hp -= dmg; ev.push({ e: 'hit', dmg, crit, big: mul > 1 }); fell(s, b, d, rng, ev);
+}
+/** 체력이 다했으면 쓰러짐 처리 */
+function fell(s, b, d, rng, ev) {
+  const T = b.mob.boss ? trickOf(s) : TRICKS[0];
   if (b.mob.hp > 0) return;
   if (T.revive && !b.mob.back) { b.mob.back = 1; b.mob.hp = b.mob.max * .3; ev.push({ e: 'revive' }); return; }
-  const m = b.mob, gold = Math.ceil(m.gold * d.gold);
+  const pick = withPet(s, 3), lucky = pick > 0 && rng() < pick, m = b.mob, gold = Math.ceil(m.gold * d.gold) * (lucky ? 2 : 1); if (lucky) ev.push({ e: 'petact', i: 3 });
   const easy = m.max <= d.atk;   // 한 방 거리: 달려가고 처치 수도 2배
-  s.gold += gold; b.mob = null; b.walk = (easy ? C.run : C.walk) * d.walk; b.ht = b.mt = 0;
+  s.gold += gold; b.mob = null; b.stun = 0; b.walk = (easy ? C.run : C.walk) * d.walk; b.ht = b.mt = 0;
   b.hp = Math.min(d.hp, b.hp + d.hp * C.regen);
-  ev.push({ e: 'kill', gold, boss: m.boss, kind: m.kind });
+  ev.push({ e: 'kill', gold, boss: m.boss, kind: m.kind }); const up = addBond(s, 1); if (up) ev.push({ e: 'bond', i: buddyOf(s), lv: up });
   if (m.boss || rng() < C.dropP * d.drop) ev.push({ e: 'item', item: giveItem(s, s.stage, rng) });
   if (m.boss) {
     const a = areaOf(s.stage), n = s.stage; if (s.best <= n) { s.pets[a]++; ev.push({ e: 'pet', i: a, n: s.pets[a] }); }   // 굴레마다 처음 이길 때 한 번
@@ -266,6 +290,15 @@ function hitMob(s, b, d, mul, rng, ev) {
   if (bossNext(s)) { if (s.best > s.stage + 1) { go(s, b, s.stage + 1); ev.push({ e: 'stage' }); } return; }   // 이겨 본 보스는 저절로 도전
   go(s, b, s.stage + 1); ev.push({ e: 'stage' });
 }
+/** 펫 기술: 몬스터가 앞에 있는 동안 시간이 차고, 차면 쓸 수 있을 때 씀 */
+function petAct(s, b, d, dt, rng, ev) {
+  const i = buddyOf(s), P = PET_SKILLS[i]; if (b.pet !== i) { if (b.pet !== undefined) b.pt = b.stun = b.eye = 0; b.pet = i; }   // 펫이 바뀌면 모은 시간을 안 넘김
+  if (!P || !P.every) return;
+  const v = petPower(s, i), full = P.quick ? P.every / v : P.every; b.pt = Math.min(full, b.pt + dt); if (b.pt < full) return;
+  const done = () => { b.pt = 0; ev.push({ e: 'petact', i }); };
+  if (i === 0 || (i === 2 && b.mob.boss)) { done(); const dmg = d.atk * v * (b.shell ? 1 / 3 : 1); b.mob.hp -= dmg; ev.push({ e: 'hit', dmg, pet: 1 }); fell(s, b, d, rng, ev); }
+  else if (i === 1) { done(); b.stun = v; } else if (i === 4 && b.hp < d.hp / 2) { done(); b.hp = Math.min(d.hp, b.hp + d.hp * v); } else if (i === 5 && !b.eye) { done(); b.eye = 1; }
+}
 export function tick(s, b, dt, rng, ev = []) {
   for (let i = 0; i < 3; i++) b.cd[i] = Math.max(0, b.cd[i] - dt);
   if (b.down > 0) { b.down -= dt; return ev; }
@@ -276,6 +309,7 @@ export function tick(s, b, dt, rng, ev = []) {
   const d = derive(s); b.hp = Math.min(b.hp, d.hp);
   if (s.auto) { if (b.mob.boss) { const i = pickSkill(s, b); if (i >= 0) useSkill(s, b, i); } else { if (b.mob.hp > d.atk * 4) { useSkill(s, b, 0); useSkill(s, b, 2); } if (b.hp < d.hp * 0.6) useSkill(s, b, 1); } }
   if (b.whirl) { b.whirl = false; ev.push({ e: 'whirl' }); hitMob(s, b, d, 12, rng, ev); if (!b.mob) return ev; }
+  petAct(s, b, d, dt, rng, ev); if (!b.mob) return ev;
   let slow = 1;
   if (b.mob.boss) {
     b.boss += dt; if (b.boss >= timeOf(s)) { lose(s, b, ev, 'time'); return ev; }
@@ -292,10 +326,11 @@ export function tick(s, b, dt, rng, ev = []) {
   b.ice = Math.max(0, b.ice - dt);
   if (b.ice <= 0) b.ht += dt * (b.rage > 0 ? 2 : 1);
   if (b.ht >= C.heroGap) { b.ht -= C.heroGap; ev.push({ e: 'swing' }); hitMob(s, b, d, 1, rng, ev); if (!b.mob) return ev; }
-  b.mt += dt * slow * ruleMul(s, 'fast');
+  if (b.stun > 0) b.stun -= dt; else b.mt += dt * slow * ruleMul(s, 'fast');
   if (b.mt >= C.mobGap) {
     b.mt -= C.mobGap;
     if (b.guard > 0) ev.push({ e: 'block' });
+    else if (buddyOf(s) === 6 && b.pt >= PET_SKILLS[6].every / petPower(s, 6)) { b.pt = 0; ev.push({ e: 'petact', i: 6 }, { e: 'block' }); }
     else { b.hp -= b.mob.atk; ev.push({ e: 'hurt', dmg: b.mob.atk }); if (b.hp <= 0) lose(s, b, ev, 'down'); }
   }
   return ev;
@@ -315,7 +350,7 @@ export function dailyOpen(s, day) { if (s.day > day + 1) s.day = day; return (s.
 export function startDaily(s, day) {
   if (!dailyOpen(s, day)) return null;
   const i = dailyInfo(day), c = JSON.parse(JSON.stringify(s)); c.pending = null; c.gate = 0; c.auto = false; c.stage = (i.boss + 1) * 10; c.best = C.stageMax; c.ch = { day, T: { ...i.kind.T, f: 1, text: i.text } };
-  const b = newBattle(c), d = derive(c), hp = Math.min(1e300, d.atk * (1 + d.crit) / C.heroGap * DAILY.time * i.kind.k);
+  const b = newBattle(c), d = derive(c), hp = Math.min(1e300, d.atk * (1 + d.crit) / C.heroGap * DAILY.time * i.kind.k * (1 + petShare(c, d.crit)));
   b.shell = i.kind.T.shell ? 1 : 0; b.mob = { kind: BOSSES[i.boss][0], boss: true, hp, max: hp, atk: d.hp / 50, gold: 0 };
   return { s: c, b, day };
 }
@@ -331,7 +366,7 @@ export function winDaily(s, day, rng) {
 export function pace(s, stage) {
   const d = derive(s), m = mobStat(stage, s), hits = Math.max(1, Math.ceil(m.hp / (d.atk * (1 + d.crit))));
   const fight = hits * C.heroGap, hurt = Math.floor(fight / C.mobGap * ruleMul(s, 'fast')) * m.atk;
-  return { sec: (m.hp <= d.atk ? C.run : C.walk) * d.walk + fight, ok: hurt < d.hp && (hurt - d.hp * C.regen) * C.kills < d.hp, gold: Math.ceil(m.gold * d.gold) };
+  return { sec: (m.hp <= d.atk ? C.run : C.walk) * d.walk + fight, ok: hurt < d.hp && (hurt - d.hp * C.regen) * C.kills < d.hp, gold: Math.ceil(m.gold * d.gold * (1 + withPet(s, 3))) };
 }
 export function farmStage(s) {
   let n = isBoss(s.stage) ? s.stage - 1 : s.stage;
@@ -349,7 +384,7 @@ export function settle(s, now, rng) {
   p.sec += sec; p.gold += Math.floor(kills * q.gold);
   const want = Math.min(5000, kills * C.dropP * C.offDrop * derive(s).drop), n = Math.floor(want) + (rng() < want % 1 ? 1 : 0);
   for (let i = 0; i < n; i++) p.items.push(['warn'[Math.min(3, Math.floor(rng() * 4))], dropTier(stage, rng())]);
-  s.pending = p; return true;
+  addBond(s, Math.round(kills)); s.pending = p; return true;
 }
 export function claim(s) {
   const p = s.pending; if (!p) return null;
