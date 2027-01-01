@@ -73,7 +73,7 @@ export const SKILLS = [
 const zeros = (n) => Array(n).fill(0);
 export function newState(now = 0) {
   return { v: 1, gold: 0, stage: 1, run: 1, best: 1, kills: 0, hold: 0, up: [0, 0, 0], items: { w: zeros(8), a: zeros(8), r: zeros(8), n: zeros(8) },
-    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, set: { snd: true, mus: true } };
+    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, look: { c: -1, w: -1 }, set: { snd: true, mus: true } };
 }
 export const isBoss = (s) => s % C.areaLen === 0;
 export const areaOf = (s) => Math.floor((s - 1) / C.areaLen) % C.areas;
@@ -152,6 +152,16 @@ export const dropTier = (stage, r) => Math.max(0, Math.min(5, Math.floor((stage 
 export function giveItem(s, stage, rng) {
   const k = 'warn'[Math.min(3, Math.floor(rng() * 4))], t = dropTier(stage, rng());
   s.items[k][t]++; autoEquip(s); return [k, t];
+}
+
+// ---------- 꾸미기(힘에는 영향 없음) ----------
+export const CAPE_NAMES = ['처음 망토', '큰울림 망토', '서리 망토', '검은 용 망토', '황금 망토', '달빛 망토', '불심장 망토', '물빛 망토', '버섯 숲 망토', '구름 망토', '마왕 망토'];
+export const hasCape = (s, c) => c === 0 || s.pets[c - 1] > 0;
+export const hasBlade = (s, w) => w <= topOf(s, 'w');
+/** 지금 보이는 모습. 안 골랐거나 안 가진 것이면 저절로: 가장 나중 보스의 망토, 낀 칼 */
+export function lookOf(s) {
+  const l = s.look || { c: -1, w: -1 };
+  return { c: l.c >= 0 && hasCape(s, l.c) ? l.c : s.pets.reduce((a, n, i) => (n ? i + 1 : a), 0), w: l.w >= 0 && hasBlade(s, l.w) ? l.w : s.eq.w };
 }
 
 // ---------- 환생 ----------

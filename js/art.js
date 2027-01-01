@@ -1,5 +1,6 @@
 // 전투 그림: 가로 200칸짜리 도트 화면을 폰 크기에 맞춰 그대로 키운다.
-import { areaOf, derive, BOSSES, MOBS, PETS } from './core.js';
+import { areaOf, derive, BOSSES, MOBS, PETS, lookOf } from './core.js';
+import { dress, CELL, BLADES } from './dress.js';
 let W = 200; const FOOT = [170, 184, 172], BGS = ['forest', 'ice', 'lava', 'desert', 'grave', 'mine', 'lake', 'fungus', 'sky', 'throne'];
 const SKY = ['#a9e3ec', '#2b3468', '#2a1838', '#ffc48c', '#1e3345', '#1d1428', '#b4f4f0', '#10204a', '#0a86ff', '#16302e'];
 // 큰 그림: 칸 크기, 발 줄, 한 줄 칸 수, 공격 칸, 쓰러짐 칸
@@ -18,6 +19,8 @@ function dyed(kind, hue) {
   const key = kind + hue; if (dye.key !== key) { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.filter = `hue-rotate(${hue}deg)`; x.drawImage(im, 0, 0); dye = { key, c }; }
   return dye.c;
 }
+/** 꾸민 용사 한 칸을 그림(고르는 창 미리보기) */
+export function portrait(cv, look, f = 0) { const g = cv.getContext('2d'), d = img.hero && dress(img.hero, look.c, look.w); g.imageSmoothingEnabled = false; g.clearRect(0, 0, cv.width, cv.height); if (d) g.drawImage(d, f * CELL[0], 0, CELL[0], CELL[1], 0, 0, cv.width, cv.height); else if (img.hero) g.drawImage(img.hero, f * 40, 0, 40, 40, cv.width * .19, cv.height * .17, cv.width * .625, cv.height * .83); }
 export function makeView(cv) {
   const g = cv.getContext('2d'); let k = 1, H = 150, scroll = 0, t = 0;
   const fx = [], corpses = []; let swing = 9, mhit = 9, hflash = 9, shake = 0, matk = 9, whirl = 9;
@@ -77,13 +80,13 @@ export function makeView(cv) {
     // 펫: 가장 나중에 얻은 하나가 따라다님
     let pi = -1; s.pets.forEach((n, i) => { if (n) pi = i; }); if (pi >= 0) mob(PETS[pi][0], moving ? Math.floor(t * 8) % 2 : Math.floor(t * 4) % 2, hx() - 34, gy + 2 - Math.abs(Math.sin(t * (moving ? 9 : 3))) * 3, .62, 1, true);
     // 용사
-    const h = img.hero; if (h) { let f = 0; if (b.down > 0) f = 0; else if (swing < .33) f = 7 + Math.min(5, Math.floor(swing / .055)); else if (moving) f = 1 + Math.floor(t * 11) % 6; else f = 0;
+    const h = img.hero; if (h) { const lk = lookOf(s), suit = dress(h, lk.c, lk.w), arc = BLADES[lk.w] ? BLADES[lk.w].slash : '255,255,255'; let f = 0; if (b.down > 0) f = 0; else if (swing < .33) f = 7 + Math.min(5, Math.floor(swing / .055)); else if (moving) f = 1 + Math.floor(t * 11) % 6; else f = 0;
       const lunge = swing < .25 ? Math.sin(swing / .25 * Math.PI) * 9 : 0, x = hx() + lunge, bob = f === 0 ? Math.round(Math.sin(t * 4) * .6) : 0;
       g.fillStyle = 'rgba(20,16,24,.28)'; g.beginPath(); g.ellipse(x, gy + 1, 14, 3.5, 0, 0, 7); g.fill();
       if (b.rage > 0) { g.strokeStyle = 'rgba(255,150,60,.85)'; g.lineWidth = 1.5; for (let i = 0; i < 5; i++) { const p = (t * 1.6 + i / 5) % 1; g.beginPath(); g.moveTo(x - 14 + i * 7, gy - p * 40); g.lineTo(x - 14 + i * 7, gy - p * 40 - 6); g.stroke(); } }
       g.save(); g.translate(x, gy + bob); if (b.down > 0) { g.rotate(-Math.min(1, (1.6 - b.down) * 5) * 1.45); g.globalAlpha = .8; }
-      if (hflash < .1) g.filter = 'brightness(1.8)'; g.scale(1.6, 1.6); g.drawImage(h, f * 40, 0, 40, 40, -20, -33, 40, 40); g.restore(); g.filter = 'none';
-      if (swing > .1 && swing < .24) { const p = (swing - .1) / .14; g.strokeStyle = `rgba(255,255,255,${1 - p})`; g.lineWidth = 4 * (1 - p) + 1; g.beginPath(); g.arc(x + 16, gy - 24, 25, -1.5 + p * .7, .3 + p * .9); g.stroke(); }
+      if (hflash < .1) g.filter = 'brightness(1.8)'; g.scale(1.6, 1.6); if (suit) g.drawImage(suit, f * CELL[0], 0, CELL[0], CELL[1], -20 - CELL[2], -33 - CELL[3], CELL[0], CELL[1]); else g.drawImage(h, f * 40, 0, 40, 40, -20, -33, 40, 40); g.restore(); g.filter = 'none';
+      if (swing > .1 && swing < .24) { const p = (swing - .1) / .14; g.strokeStyle = `rgba(${arc},${1 - p})`; g.lineWidth = 4 * (1 - p) + 1; g.beginPath(); g.arc(x + 16, gy - 24, 25, -1.5 + p * .7, .3 + p * .9); g.stroke(); }
       if (whirl < .5) { const p = whirl / .5; for (let i = 0; i < 3; i++) { g.strokeStyle = `rgba(${i ? '150,235,255' : '255,255,255'},${1 - p})`; g.lineWidth = 5 - i; g.beginPath(); g.ellipse(x + 44, gy - 26, 30 + p * 46 - i * 8, 13 + p * 12 - i * 3, 0, p * 9 + i * 2, p * 9 + i * 2 + 4); g.stroke(); } }
       if (b.ice > 0) { g.fillStyle = 'rgba(150,225,255,.55)'; g.strokeStyle = '#e8fbff'; g.lineWidth = 2; g.fillRect(x - 17, gy - 48, 34, 50); g.strokeRect(x - 17, gy - 48, 34, 50); }
       if (b.guard > 0) { g.strokeStyle = 'rgba(130,215,255,.95)'; g.fillStyle = 'rgba(120,205,255,.2)'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, gy - 22, 25, 30, 0, 0, 7); g.fill(); g.stroke(); }

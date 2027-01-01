@@ -2,8 +2,8 @@
 import * as K from './core.js';
 import * as D from './store.js';
 import * as A from './audio.js';
-import { loadArt, makeView } from './art.js';
-export const VERSION = '3.0.0';
+import { loadArt, makeView, portrait } from './art.js';
+export const VERSION = '4.0.0';
 const $ = (q) => document.querySelector(q), F = K.fmt, rng = Math.random;
 /** 오늘의 도전 중이면 { s: 사본, b, day }. 사본은 저장하지 않는다 */
 let ch = null, warnOn = false, loop = 0, s, b, view, tab = 'up', lastWall = 0, lastPerf = 0, saveAt = 0, uiAt = 0, playing = false, warned = false, modalOn = false, html = '';
@@ -80,6 +80,22 @@ function doneDaily(win) {
   if (!saved) { if (modalOn) return; modal('<h2>이겼어요!</h2><p>저장이 안 돼서 상을 아직 못 받았어요.<br>폰 저장 공간을 확인해 주세요.</p><button class="big" data-m="ok">다시 받기</button>', { ok: () => { closeModal(); ch = { day }; doneDaily(true); } }); render('tab'); return; }
   A.sfx('level'); modal(`<h2>도전 성공!</h2><p>${K.GRADES[got[1]]} ${K.SLOTS[got[0]]} 3개를 받았어요.<br>합치면 한 등급 위가 돼요.</p><div class="items"><span>${gear(got[0], got[1])}×3</span></div><p class="note">지금까지 ${F(s.wins)}번 이겼어요. 내일 새 도전이 와요.</p><button class="big" data-m="ok">좋아요!</button>`, { ok: () => { closeModal(); render('tab'); } }); render('tab');
 }
+// ---------- 용사 꾸미기 ----------
+function askLook() {
+  const cap = K.CAPE_NAMES.map((n, i) => i), bl = K.GRADES.map((n, i) => i); let say = '새 보스를 이기거나 좋은 칼을 얻으면 늘어요', turn = 0;
+  const open = () => {
+    const now = K.lookOf(s), cell = (k, i, has, on, label) => `<button class="${on ? 'on' : ''} ${has ? '' : 'no'}" data-m="${k}${i}" aria-label="${label}"><canvas width="64" height="48"></canvas></button>`;
+    modal(`<h2>용사 꾸미기</h2><canvas id="me" width="64" height="48"></canvas><p class="note" id="say">${say}</p>
+      <div class="lh"><b>망토</b><button class="mini ${s.look.c < 0 ? 'on' : ''}" data-m="ca">저절로</button></div><div class="looks">${cap.map((i) => cell('c', i, K.hasCape(s, i), s.look.c >= 0 && now.c === i, K.CAPE_NAMES[i])).join('')}</div>
+      <div class="lh"><b>칼</b><button class="mini ${s.look.w < 0 ? 'on' : ''}" data-m="wa">저절로</button></div><div class="looks">${bl.map((i) => cell('w', i, K.hasBlade(s, i), s.look.w >= 0 && now.w === i, `${K.GRADES[i]} 칼`)).join('')}</div><button class="big" data-m="ok">다 골랐어요</button>`, did);
+    const c = [...document.querySelectorAll('#modal .looks canvas')]; cap.forEach((i) => portrait(c[i], { c: i, w: -1 }, 5)); bl.forEach((i) => portrait(c[cap.length + i], { c: now.c, w: i }, 8)); portrait($('#me'), now, turn);
+  };
+  const pick = (k, v, t) => () => { wake(); if (s.pending) return; s.look[k] = v; say = t; turn = k === 'w' ? 8 : 5; A.sfx('item'); store(); const y = $('#modal .box').scrollTop; if (!modalOn || !$('#me')) return; open(); $('#modal .box').scrollTop = y; };
+  const did = { ok: () => { closeModal(); render(true); }, ca: pick('c', -1, '가진 망토 가운데 가장 나중 보스의 망토를 입어요'), wa: pick('w', -1, '지금 낀 칼 모양으로 보여요') }, tell = (t) => { say = t; $('#say').textContent = t; };
+  for (const i of cap) did['c' + i] = () => (K.hasCape(s, i) ? pick('c', i, `${K.CAPE_NAMES[i]}, 바꿀 때까지 계속 입어요`)() : tell(`${K.BOSSES[i - 1][1]}${josa(K.BOSSES[i - 1][1]) === '이' ? '을' : '를'} 이기면 생겨요`));
+  for (const i of bl) did['w' + i] = () => (K.hasBlade(s, i) ? pick('w', i, `${K.GRADES[i]} 칼 모양, 힘은 낀 칼 그대로예요`)() : tell(`${K.GRADES[i]} 칼을 얻으면 생겨요`));
+  open();
+}
 function askWipe() {
   modal('<h2>정말 처음부터 할까요?</h2><p>레벨, 장비, 환생까지 모두 지워지고 되돌릴 수 없어요.</p><button class="big" data-m="no">안 지울래요</button><button class="mini" data-m="ok">모두 지우기</button>',
     { no: closeModal, ok: () => { const set = s.set; try { D.wipe(db); } catch { toast('지우지 못했어요'); return; } s = K.newState(Date.now()); s.set = set; b = K.newBattle(s); lastWall = Date.now(); store(); closeModal(); tab = 'up'; render(true); } });
@@ -117,7 +133,7 @@ const PANELS = {
     const R = K.rulesOf(s.loop), kind = ['공격', '체력', '돈'];
     return `<div class="row"><div><b>오늘의 도전</b><small>${s.day >= day ? '오늘은 이겼어요! 내일 또 와요' : open ? `${K.BOSSES[di.boss][1]} · ${di.kind.name}` : '첫 보스를 이기면 열려요'}</small></div><button class="buy ${open ? '' : 'off'}" data-a="daily">${s.day >= day ? '이김' : '도전'}<small>${F(s.wins)}번 이김</small></button></div><p class="note"><b>${F(s.loop)}번째 굴레</b> ${K.MOODS[K.moodOf(s.loop)]} · 모두 ${F(K.total(s))}판째${R.length ? '<br>' + R.map((r) => `<b>${r.name}</b> ${r.text}`).join('<br>') : ' · 100판을 깨면 다음 굴레가 열려요'}</p>
       <div class="pets">${K.PETS.map((p, i) => `<button class="${s.pets[i] ? '' : 'no'}" data-a="pet${i}" aria-label="${p[1]}"><i style="background-image:url(assets/mon/${p[0]}.png)"></i>${s.pets[i] ? `<s>${F(s.pets[i])}</s>` : ''}</button>`).join('')}</div>
-      <p class="note">펫: ${kind.map((k, i) => `${k} ${+K.petMul(s, i).toFixed(1)}배`).join(' · ')}${s.bless.some(Boolean) ? `<br>축복: ${K.BLESS.map((x, i) => (s.bless[i] ? `${x.name.replace('의 축복', '').replace(' 축복', '')} ${F(s.bless[i])}` : '')).filter(Boolean).join(' · ')}` : ''}</p><div class="line"><button class="mini ${s.set.snd ? 'on' : ''}" data-a="snd">효과음 ${s.set.snd ? '켬' : '끔'}</button><button class="mini ${s.set.mus ? 'on' : ''}" data-a="mus">음악 ${s.set.mus ? '켬' : '끔'}</button><button class="mini ${s.auto ? 'on' : ''} ${s.lives ? '' : 'off'}" data-a="auto">필살기 자동 ${s.auto ? '켬' : '끔'}</button></div>
+      <div class="line"><button class="mini" data-a="look">용사 꾸미기</button></div><p class="note">펫: ${kind.map((k, i) => `${k} ${+K.petMul(s, i).toFixed(1)}배`).join(' · ')}${s.bless.some(Boolean) ? `<br>축복: ${K.BLESS.map((x, i) => (s.bless[i] ? `${x.name.replace('의 축복', '').replace(' 축복', '')} ${F(s.bless[i])}` : '')).filter(Boolean).join(' · ')}` : ''}</p><div class="line"><button class="mini ${s.set.snd ? 'on' : ''}" data-a="snd">효과음 ${s.set.snd ? '켬' : '끔'}</button><button class="mini ${s.set.mus ? 'on' : ''}" data-a="mus">음악 ${s.set.mus ? '켬' : '끔'}</button><button class="mini ${s.auto ? 'on' : ''} ${s.lives ? '' : 'off'}" data-a="auto">필살기 자동 ${s.auto ? '켬' : '끔'}</button></div>
       ${s.lives ? '' : '<span class="note">「필살기 자동」은 첫 환생 뒤에 열려요.</span>'}<p class="note">필살기: ${K.SKILLS.map((k) => `<b>${k.name}</b> ${k.text}`).join(' · ')}</p><p class="note">잡은 보스 ${F(s.bosses)} · 환생 ${F(s.lives)}번</p>
       <p class="note">꺼 둔 동안에는 켜 둘 때의 절반쯤 벌어요(8시간까지).</p><p class="note">기록은 이 폰에만 저장돼요. 인터넷 기록을 지우면 함께 지워져요.</p><div class="line"><button class="mini" data-a="wipe">처음부터 다시</button><span class="note">버전 ${VERSION}</span></div>`;
   },
@@ -159,7 +175,7 @@ function live() {
 function act(a) {
   const was = ch; A.init(); wake(); if ((modalOn && s.pending) || (was && !ch)) return;
   if (ch && a === 'quit') { endDaily(); render('tab'); return; } if (ch && a !== 'fight') return;
-  if (a === 'daily') { askDaily(); return; }
+  if (a === 'daily') { askDaily(); return; } if (a === 'look') { askLook(); return; }
   if (a === 'fight') { const s = S(), b = B(), i = K.pickSkill(s, b); if (i >= 0) skill(i); else toast(b.cd[1] <= 0 ? '방패는 느낌표가 뜰 때 써요' : '필살기가 차오르는 중이에요'); return; }
   if (a === 'loop') { askLoop(); return; }
   if (a.startsWith('up')) { if (K.buy(s, +a[2], 1)) { A.sfx('level', .5); store(); } else toast('돈이 조금 모자라요'); }
@@ -189,7 +205,7 @@ function events(ev) {
     if (e.e === 'hit') A.sfx(e.crit ? 'crit' : 'hit', .5, 90); if (e.e === 'hurt') A.sfx('hurt', .35, 300); if (e.e === 'kill') { A.sfx('die', .5); A.sfx('coin', .35, 120); }
     if (e.e === 'item') { A.sfx('item', .8); toast(`${K.GRADES[e.item[1]]} ${K.SLOTS[e.item[0]]}을(를) 주웠어요`.replace(/(칼|갑옷)을\(를\)/, '$1을').replace(/(반지|목걸이)을\(를\)/, '$1를')); }
     if (e.e === 'clear') { A.sfx('level'); toast(e.stage >= 100 ? '마왕을 이겼다! 다음 굴레가 열렸어요' : e.stage === 20 && !s.lives ? '이겼다! 이제 「환생」이 열렸어요' : `${K.stageName(s.stage)}(으)로 나아갑니다!`.replace('(으)로', '로')); store(); }
-    if (e.e === 'pet') setTimeout(() => toast(e.n > 1 ? `${K.PETS[e.i][1]}이(가) 자랐어요! ${F(e.n)}마리`.replace('이(가)', josa(K.PETS[e.i][1])) : `새 펫 ${K.PETS[e.i][1]}! 이제 함께 다녀요`), 2000);
+    if (e.e === 'pet') setTimeout(() => toast(e.n > 1 ? `${K.PETS[e.i][1]}이(가) 자랐어요! ${F(e.n)}마리`.replace('이(가)', josa(K.PETS[e.i][1])) : `새 펫 ${K.PETS[e.i][1]}, 새 망토를 얻었어요!`), 2000);
     if (e.e === 'warn') A.sfx('roar', .7); if (e.e === 'crack') A.sfx('crit'); if (e.e === 'revive' || e.e === 'shell') A.sfx('skill', .7); if (e.e === 'freeze') A.sfx('hurt', .6);
     if (e.e === 'lose') toast(e.boss ? (e.why === 'time' ? '시간이 다 됐어요. 잃은 건 없으니 더 키워 봐요' : '아깝다! 잃은 건 없으니 더 키워 봐요') : '졌어요. 잃은 건 없으니 한 단계 뒤에서 힘을 모아요');
   }

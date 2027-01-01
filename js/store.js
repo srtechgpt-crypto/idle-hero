@@ -22,6 +22,7 @@ export function clean(o, now) {
   s.loop = int(o.loop, 1, C.loopMax); s.gate = o.gate || num(o.best, 1, 1e9) > C.stageMax ? 1 : 0; s.lives = Math.max(s.rebirths, int(o.lives, 0, 1e9));
   s.bless = BLESS.map((_, i) => int(o.bless?.[i], 0, i === 3 ? 5 : 1e9)); s.pets = PETS.map((_, i) => int(o.pets?.[i], 0, 1e9)); if (!Array.isArray(o.pets)) s.pets = s.pets.map((_, i) => (num(o.best, 1, 1e9) > (i + 1) * 10 ? 1 : 0));   // 첫 판 저장: 이긴 보스만큼
   if (!o.auto || !(s.lives > 0)) s.auto = false; else s.auto = true;
+  s.look = { c: int(o.look?.c, -1, 10), w: int(o.look?.w, -1, 7) };
   s.day = int(o.day, 0, 1e6); s.wins = int(o.wins, 0, 1e9);
   s.last = num(o.last, 0, 8.64e15, now);
   if (o.pending && typeof o.pending === 'object') s.pending = { sec: num(o.pending.sec, 0, C.offMax), gold: num(o.pending.gold, 0, MAXN),
