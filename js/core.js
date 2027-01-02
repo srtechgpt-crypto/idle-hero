@@ -93,7 +93,7 @@ export const SKILLS = [
 const zeros = (n) => Array(n).fill(0);
 export function newState(now = 0) {
   return { v: 1, gold: 0, stage: 1, run: 1, best: 1, kills: 0, hold: 0, up: [0, 0, 0], items: { w: zeros(8), a: zeros(8), r: zeros(8), n: zeros(8) },
-    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, look: { c: -1, w: -1 }, buddy: -1, bond: zeros(10), cave: { day: 0, n: 0, on: 0, seed: 0, far: 0, picks: [] }, ach: zeros(10), cnt: { k: 0, m: 0, c: 0, s: 0 }, met: 0, set: { snd: true, mus: true } };
+    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, look: { c: -1, w: -1 }, buddy: -1, bond: zeros(10), cave: { day: 0, n: 0, on: 0, seed: 0, far: 0, picks: [] }, ach: zeros(10), cnt: { k: 0, m: 0, c: 0, s: 0 }, met: 0, kept: 0, set: { snd: true, mus: true } };
 }
 export const isBoss = (s) => s % C.areaLen === 0;
 export const areaOf = (s) => Math.floor((s - 1) / C.areaLen) % C.areas;
@@ -496,6 +496,9 @@ export const newOpen = (s) => OPENS.find((o) => !(s.met & bit(o.k)) && isOpen(s,
 export const nextOpen = (s) => OPENS.find((o) => !isOpen(s, o.k)) || null;
 /** 소개를 마침. 바뀌었으면 true */
 export function meet(s, k) { if (s.met & bit(k) || !isOpen(s, k)) return false; s.met |= bit(k); return true; }
+
+/** 기록을 내보낼 때가 됐나: 첫 환생 뒤, 내보낸 지 7일. 시계를 앞으로 돌렸다 되돌려도 영영 안 막히게 */
+export const keepDue = (s, day) => (s.lives > 0 || s.loop > 1) && (day - s.kept >= 7 || s.kept > day + 1);
 
 // ---------- 숫자 읽기 ----------
 const UNIT = ['', '만', '억', '조', '경', '해', '자', '양', '구', '간', '정', '재', '극'];

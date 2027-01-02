@@ -3,7 +3,7 @@ import * as K from './core.js';
 import * as D from './store.js';
 import * as A from './audio.js';
 import { loadArt, makeView, portrait } from './art.js';
-export const VERSION = '8.0.0';
+export const VERSION = '9.0.0';
 const $ = (q) => document.querySelector(q), F = K.fmt, rng = Math.random;
 /** 오늘의 도전 중이면 { s: 사본, b, day }. 사본은 저장하지 않는다 */
 let ch = null, warnOn = false, loop = 0, s, b, view, tab = 'up', lastWall = 0, lastPerf = 0, saveAt = 0, uiAt = 0, playing = false, warned = false, modalOn = false, html = '';
@@ -36,6 +36,7 @@ function modal(inner, acts) {
   modalOn = true; $('#toast').classList.remove('on'); const m = $('#modal'); m.innerHTML = `<div class="box" role="dialog" aria-modal="true">${inner}</div>`; m.hidden = false;
   m.onclick = (e) => { const x = e.target.closest('[data-m]'); if (x) { A.init(); acts[x.dataset.m](); } };
 }
+let later = null;     // 보상을 받은 뒤 이어서 할 일(파일을 고르는 사이 보상이 생겼을 때)
 let inCave = false;   // 동굴 창을 보던 중. 자리 비움 보상을 받으면 그 방으로 돌아감
 function closeModal() { modalOn = inCave = false; $('#modal').hidden = true; }
 function showReward() {
@@ -47,7 +48,7 @@ function showReward() {
     const had = p.sec; wake(); if (!s.pending || s.pending.sec !== had || owner() !== ME) return;   // 그사이 더 벌었으면 새 금액을 먼저 보여 줌
     const before = JSON.stringify(s); K.claim(s);
     if (!store()) { s = JSON.parse(before); toast('저장이 안 돼서 아직 못 받았어요. 다시 눌러 주세요'); return; }
-    const back = inCave && s.cave.on; A.sfx('coin'); closeModal(); render(true); if (back) caveRoom();
+    const back = inCave && s.cave.on; A.sfx('coin'); closeModal(); render(true); if (later) { const f = later; later = null; f(); } else if (back) caveRoom();
   } });
 }
 function askRebirth() {
@@ -178,13 +179,49 @@ function askPet(first) {
   const pick = (k, t) => () => { wake(); if (s.pending) return; if (K.buddyOf(s) !== (k < 0 ? K.buddyOf({ ...s, buddy: -1 }) : k)) b.pt = b.stun = b.eye = 0; s.buddy = k; say = t; A.sfx('item'); store(); const y = $('#modal .box').scrollTop; if (!modalOn || !$('#say')) return; open(); $('#modal .box').scrollTop = y; };
   open();
 }
+// ---------- 기록 지키기 ----------
+const when = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${d.getHours()}시 ${String(d.getMinutes()).padStart(2, '0')}분`; };
+const fileOf = () => { const now = Date.now(), d = new Date(now), p = (n) => String(n).padStart(2, '0'); return new File([D.pack({ ...s, kept: today() }, VERSION, now)], `방치용사_기록_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.txt`, { type: 'text/plain' }); };
+const canSend = () => { try { return !!navigator.canShare && navigator.canShare({ files: [new File(['a'], 'a.txt', { type: 'text/plain' })] }); } catch { return false; } };
+function askKeep(say = '') {
+  const n = s.kept ? today() - s.kept : -1, un = D.undoOf(db, Date.now()), send = canSend(), kept = (t) => { s.kept = today(); store(); if (!modalOn || $('#keep')) { if (owner() === ME) askKeep(t); } else toast('기록을 내보냈어요'); render(true); };
+  modal(`<h2 id="keep">기록 지키기</h2><p>기록은 이 폰에만 있어요.<br>파일로 내보내 두면 폰을 바꿔도 이어서 해요.</p><p class="note" id="say">${say || (n < 0 ? '아직 내보낸 적이 없어요' : n < 1 ? '오늘 내보냈어요' : `${n}일 전에 내보냈어요`)}</p>
+    <button class="buy wide" data-m="save">파일로 저장<small>폰의 내려받기(다운로드)에 생겨요</small></button>${send ? '<button class="buy wide" data-m="send">카톡 등으로 보내기<small>나에게 보내 두면 편해요</small></button>' : ''}
+    <div class="lh"><b>다른 기록으로 바꾸기</b></div><button class="mini wide" data-m="load">파일에서 불러오기</button>${un ? `<button class="mini wide" data-m="undo">바꾸기 전 기록으로 되돌리기<small>${when(un.at)}에 하던 ${lineOf(un.s)}</small></button>` : ''}<button class="big" data-m="ok">닫기</button>`, {
+    ok: () => { closeModal(); render('tab'); }, load: () => pickFile(askKeep), undo: () => { const u = D.undoOf(db, Date.now()); if (u) askSwap(u, '바꾸기 전 기록', askKeep); },
+    save: () => { wake(); if (s.pending) return; const f = fileOf(), u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); kept('<b class="good">파일을 저장했어요. 내려받기에 있는지 확인해 주세요</b>'); },
+    send: () => { wake(); if (s.pending) return; navigator.share({ files: [fileOf()], title: '방치 용사 기록' }).then(() => kept('<b class="good">보냈어요! 파일이 잘 갔는지 확인해 주세요</b>'), (e) => { if (e.name !== 'AbortError' && $('#keep')) $('#say').textContent = '보내지 못했어요. 「파일로 저장」을 눌러 주세요'; }); },
+  });
+}
+const lineOf = (x) => `${F(x.loop)}굴레 ${F(x.best)}판`;
+/** 파일을 고르게 함. back: 그만두거나 못 읽었을 때 돌아갈 창 */
+let picker = null;
+function pickFile(back) {
+  if (picker) picker.remove(); const el = picker = document.createElement('input'); el.type = 'file'; el.hidden = true; document.body.append(el);
+  el.onchange = async () => {
+    const f = el.files[0]; el.remove(); if (!f) return; let r; try { r = f.size > 1e6 ? { err: 'other' } : D.unpack(await f.text(), VERSION, Date.now()); } catch { r = { err: 'broken' }; }
+    if (picker !== el) return;   // 그사이 다른 파일을 고르기 시작했음
+    const show = () => { if (r.err) modal(`<h2>불러올 수 없어요</h2><p>${{ other: '방치 용사 기록 파일이 아니에요.<br>이름이 「방치용사_기록」으로 시작하는 파일을 골라 주세요.', broken: '파일이 깨졌거나 고쳐졌어요.<br>다시 내보낸 파일을 골라 주세요.', newer: '더 새 판에서 만든 파일이에요.<br>인터넷을 켜고 게임을 두 번 껐다 켠 뒤 다시 해 주세요.' }[r.err]}</p><p class="note">지금 기록은 그대로예요.</p><button class="big" data-m="ok">알겠어요</button>`, { ok: () => back() }); else askSwap(r, '파일에 있는 기록', back); };
+    if (owner() !== ME) { otherWindow(); return; } wake(); if (s.pending) { later = show; if (!$('#modal .sum')) showReward(); } else show();
+  };
+  el.click();
+}
+function askSwap(r, name, back) {
+  const x = r.s, rank = (v) => K.total(v) * 1e6 + v.lives, less = rank(x) < rank(s), cell = (t, v, at) => `<div><b>${t}</b><em>${lineOf(v)}</em><span>환생 ${F(v.lives)}번</span><span>★ ${K.stars(v)}개</span><span>펫 ${v.pets.filter(Boolean).length}마리</span><small>${at}</small></div>`;
+  const go = `data-m="go">이 기록으로 바꾸기`, stay = `data-m="no">${less ? '지금 기록 그대로 둘래요' : '그만둘래요'}`;
+  modal(`<h2>기록을 바꿀까요?</h2><div class="two">${cell('지금 기록', s, '지금')}<i>→</i>${cell(name, x, when(r.at))}</div><p>${less ? '<b class="bad">지금 기록이 더 앞서 있어요!</b>' : '지금 기록은 따로 남겨 둬요.'}<br>바로 앞 기록 하나는 되돌릴 수 있어요.</p><p class="note" id="say"></p><button class="big" ${less ? stay : go}</button><button class="mini" ${less ? go : stay}</button>`, { no: () => back(), go: () => {
+    wake(); if (s.pending) return; if (owner() !== ME) { otherWindow(); return; }
+    if (!D.swap(db, s, { ...x, set: s.set }, Date.now())) { $('#say').innerHTML = '<b class="bad">저장이 안 돼서 못 바꿨어요. 지금 기록은 그대로예요</b>'; return; }
+    playing = false; try { sessionStorage.setItem('srhero.swap', '1'); } catch { /* 알림만 못 띄움 */ } location.reload();   // 새로 읽어 화면·전투를 모두 새 기록으로
+  } });
+}
 function askWipe() {
-  modal('<h2>정말 처음부터 할까요?</h2><p>레벨, 장비, 환생까지 모두 지워지고 되돌릴 수 없어요.</p><button class="big" data-m="no">안 지울래요</button><button class="mini" data-m="ok">모두 지우기</button>',
+  modal('<h2>정말 처음부터 할까요?</h2><p>레벨, 장비, 환생까지 모두 지워지고 「되돌리기」도 안 돼요.<br>내보낸 파일이 있으면 그것으로만 이어서 할 수 있어요.</p><button class="big" data-m="no">안 지울래요</button><button class="mini" data-m="ok">모두 지우기</button>',
     { no: closeModal, ok: () => { const set = s.set; try { D.wipe(db); } catch { toast('지우지 못했어요'); return; } s = K.newState(Date.now()); s.set = set; b = K.newBattle(s); lastWall = Date.now(); store(); closeModal(); tab = 'up'; render(true); } });
 }
 function intro() {
-  modal(`<h2>방치 용사</h2><p>용사는 <b>저절로</b> 싸워요.<br>맨 아래 <b>큰 버튼</b>만 눌러도<br>끝까지 갈 수 있어요.</p><p class="note">꺼 두어도 8시간까지 돈을 벌어 와요.</p><button class="big" data-m="ok">모험 시작</button>`,
-    { ok: () => { s.tip = 1; s.gold += 10; store(); closeModal(); } });
+  modal(`<h2>방치 용사</h2><p>용사는 <b>저절로</b> 싸워요.<br>맨 아래 <b>큰 버튼</b>만 눌러도<br>끝까지 갈 수 있어요.</p><p class="note">꺼 두어도 8시간까지 돈을 벌어 와요.</p><button class="big" data-m="ok">모험 시작</button><button class="mini" data-m="load">하던 기록 불러오기</button>`,
+    { load: () => pickFile(intro), ok: () => { s.tip = 1; s.gold += 10; store(); closeModal(); } });
 }
 
 // ---------- 칸 ----------
@@ -216,13 +253,14 @@ const PANELS = {
     const has = (k) => K.isOpen(s, k), cl = K.caveLeft(s, day), con = s.cave.on, cave = `<div class="row"><div><b>보물 동굴</b><small>${con ? '들어가 있는 동굴이 있어요' : cl ? '문을 골라 보물을 주워요' : '오늘은 다 들어갔어요. 내일 또!'}</small></div><button class="buy ${con || cl ? '' : 'off'}" data-a="cave">${con ? '이어 하기' : '들어가기'}<small>${cl}번 남음</small></button></div>`;
     const ar = K.achAll(s), book = `<div class="row"><div><b>업적 수첩</b><small>★ ${K.stars(s)}개 · 공격·체력·돈 +${starUp()}%</small></div><button class="buy ${ar ? '' : 'calm'}" data-a="book">${ar ? '별 받기' : '보기'}<small>${ar ? `${ar}개 있어요` : '목표 10가지'}</small></button></div>`;
     const daily = `<div class="row"><div><b>오늘의 도전</b><small>${s.day >= day ? '오늘은 이겼어요! 내일 또 와요' : `${K.BOSSES[di.boss][1]} · ${di.kind.name}`}</small></div><button class="buy ${open ? '' : 'off'}" data-a="daily">${s.day >= day ? '이김' : '도전'}<small>${F(s.wins)}번 이김</small></button></div>`;
-    const rows = { book, cave, daily }, todo = { book: ar, cave: con || cl, daily: open }; order ||= ['book', 'cave', 'daily'].sort((x, y) => !!todo[y] - !!todo[x]);
+    const due = K.keepDue(s, day), keep = `<div class="row"><div><b>기록 지키기</b><small>${s.kept && s.kept <= day ? `내보낸 지 ${day - s.kept}일 됐어요` : '기록이 이 폰에만 있어요'}</small></div><button class="buy" data-a="keep">내보내기</button></div>`;
+    const rows = { book, cave, daily, keep }, todo = { book: ar, cave: con || cl, daily: open, keep: due }; order ||= ['book', 'cave', 'daily', 'keep'].sort((x, y) => !!todo[y] - !!todo[x]);
     const nx = K.nextOpen(s);
-    return order.filter(has).map((k) => rows[k]).join('') + (nx ? `<div class="row next"><div><b>다음에 열리는 것: ${nx.name}</b><small>${nx.how}</small></div></div>` : '') + `${has('re') ? `<p class="note"><b>${F(s.loop)}번째 굴레</b> ${K.MOODS[K.moodOf(s.loop)]} · 모두 ${F(K.total(s))}판째${R.length ? '<br>' + R.map((r) => `<b>${r.name}</b> ${r.text}`).join('<br>') : ' · 100판을 깨면 다음 굴레가 열려요'}</p>` : ''}
+    return order.filter((k) => (k === 'keep' ? due : has(k))).map((k) => rows[k]).join('') + (nx ? `<div class="row next"><div><b>다음에 열리는 것: ${nx.name}</b><small>${nx.how}</small></div></div>` : '') + `${has('re') ? `<p class="note"><b>${F(s.loop)}번째 굴레</b> ${K.MOODS[K.moodOf(s.loop)]} · 모두 ${F(K.total(s))}판째${R.length ? '<br>' + R.map((r) => `<b>${r.name}</b> ${r.text}`).join('<br>') : ' · 100판을 깨면 다음 굴레가 열려요'}</p>` : ''}
       ${has('pet') ? `<div class="pets">${K.PETS.map((p, i) => `<button class="${s.pets[i] ? '' : 'no'} ${K.buddyOf(s) === i ? 'on' : ''}" data-a="pet${i}" aria-label="${p[1]}"><i style="background-image:url(assets/mon/${p[0]}.png)"></i>${s.pets[i] ? `<s>${F(s.pets[i])}</s>` : ''}</button>`).join('')}</div>
       <div class="line"><button class="mini" data-a="buddy">펫 고르기</button><button class="mini" data-a="look">용사 꾸미기</button></div><p class="note">펫: ${kind.map((k, i) => `${k} ${+K.petMul(s, i).toFixed(1)}배`).join(' · ')}${s.bless.some(Boolean) ? `<br>축복: ${K.BLESS.map((x, i) => (s.bless[i] ? `${x.name.replace('의 축복', '').replace(' 축복', '')} ${F(s.bless[i])}` : '')).filter(Boolean).join(' · ')}` : ''}</p>` : ''}<div class="line"><button class="mini ${s.set.snd ? 'on' : ''}" data-a="snd">효과음 ${s.set.snd ? '켬' : '끔'}</button><button class="mini ${s.set.mus ? 'on' : ''}" data-a="mus">음악 ${s.set.mus ? '켬' : '끔'}</button>${s.lives ? `<button class="mini ${s.auto ? 'on' : ''}" data-a="auto">필살기 자동 ${s.auto ? '켬' : '끔'}</button>` : ''}</div>
-      <div class="line"><button class="mini ${fold ? 'on' : ''}" data-a="fold">${fold ? '설명·기록 접기' : '설명·기록 보기'}</button><span class="note">버전 ${VERSION}</span></div>${fold ? `${s.lives ? '' : '<p class="note">「필살기 자동」은 첫 환생 뒤에 열려요.</p>'}<p class="note">필살기: ${K.SKILLS.map((k) => `<b>${k.name}</b> ${k.text}`).join(' · ')}</p><p class="note">잡은 보스 ${F(s.bosses)} · 환생 ${F(s.lives)}번</p>
-      <p class="note">꺼 둔 동안에는 켜 둘 때의 절반쯤 벌어요(8시간까지).</p><p class="note">기록은 이 폰에만 저장돼요. 인터넷 기록을 지우면 함께 지워져요.</p><div class="line"><button class="mini" data-a="wipe">처음부터 다시</button></div>` : ''}`;
+      <div class="line"><button class="mini ${fold ? 'on' : ''}" data-a="fold">${fold ? '설명 접기' : '설명 보기'}</button><button class="mini" data-a="keep">기록 지키기</button><span class="note">버전 ${VERSION}</span></div>${fold ? `${s.lives ? '' : '<p class="note">「필살기 자동」은 첫 환생 뒤에 열려요.</p>'}<p class="note">필살기: ${K.SKILLS.map((k) => `<b>${k.name}</b> ${k.text}`).join(' · ')}</p><p class="note">잡은 보스 ${F(s.bosses)} · 환생 ${F(s.lives)}번</p>
+      <p class="note">꺼 둔 동안에는 켜 둘 때의 절반쯤 벌어요(8시간까지).</p><p class="note">기록은 이 폰에만 저장돼요. 인터넷 기록을 지우면 함께 지워져요. 「기록 지키기」로 파일을 남겨 두세요.</p><div class="line"><button class="mini" data-a="wipe">처음부터 다시</button></div>` : ''}`;
   },
 };
 /** [모음] 줄 차례: 할 것이 있는 줄이 위로. 탭을 누를 때만 다시 정함(누르려는 줄이 움직이지 않게) */
@@ -264,7 +302,7 @@ function live() {
 function act(a) {
   const was = ch; A.init(); wake(); if ((modalOn && s.pending) || (was && !ch)) return;
   if (ch && a === 'quit') { endDaily(); render('tab'); return; } if (ch && a !== 'fight') return;
-  if (a === 'daily') { askDaily(); return; } if (a === 'cave') { askCave(); return; } if (a === 'book') { askBook(); return; } if (a === 'look') { askLook(); return; } if (a === 'buddy') { askPet(); return; } if (a === 'new') { goNew(); return; } if (a === 'fold') { fold = !fold; render(true); return; }
+  if (a === 'daily') { askDaily(); return; } if (a === 'cave') { askCave(); return; } if (a === 'book') { askBook(); return; } if (a === 'look') { askLook(); return; } if (a === 'buddy') { askPet(); return; } if (a === 'new') { goNew(); return; } if (a === 'keep') { askKeep(); return; } if (a === 'fold') { fold = !fold; render(true); return; }
   if (a === 'fight') { const s = S(), b = B(), i = K.pickSkill(s, b); if (i >= 0) skill(i); else toast(b.cd[1] <= 0 ? '방패는 느낌표가 뜰 때 써요' : '필살기가 차오르는 중이에요'); return; }
   if (a === 'loop') { askLoop(); return; }
   if (a.startsWith('up')) { if (K.buy(s, +a[2], 1)) { A.sfx('level', .5); store(); } else toast('돈이 조금 모자라요'); }
@@ -329,6 +367,7 @@ async function main() {
   addEventListener('resize', () => view.size()); document.addEventListener('visibilitychange', hidden); addEventListener('pagehide', () => { if (playing) { wake(); store(); } });
   store(); render(true); begin();
   if (r.from === 'bak') toast('마지막 저장이 깨져서 바로 앞 저장으로 이어 가요'); if (r.from === 'blocked') toast('이 브라우저는 저장을 막고 있어요');
+  try { if (sessionStorage.getItem('srhero.swap')) { sessionStorage.removeItem('srhero.swap'); toast('기록을 바꿨어요! 이어서 해요'); } } catch { /* 없어도 됨 */ }
   if (got || s.pending) showReward(); else if (!s.tip) intro();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && !new URLSearchParams(location.search).has('nosw')) {
