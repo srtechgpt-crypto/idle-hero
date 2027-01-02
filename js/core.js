@@ -93,7 +93,7 @@ export const SKILLS = [
 const zeros = (n) => Array(n).fill(0);
 export function newState(now = 0) {
   return { v: 1, gold: 0, stage: 1, run: 1, best: 1, kills: 0, hold: 0, up: [0, 0, 0], items: { w: zeros(8), a: zeros(8), r: zeros(8), n: zeros(8) },
-    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, look: { c: -1, w: -1 }, buddy: -1, bond: zeros(10), cave: { day: 0, n: 0, on: 0, seed: 0, far: 0, picks: [] }, ach: zeros(10), cnt: { k: 0, m: 0, c: 0, s: 0 }, set: { snd: true, mus: true } };
+    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, look: { c: -1, w: -1 }, buddy: -1, bond: zeros(10), cave: { day: 0, n: 0, on: 0, seed: 0, far: 0, picks: [] }, ach: zeros(10), cnt: { k: 0, m: 0, c: 0, s: 0 }, met: 0, set: { snd: true, mus: true } };
 }
 export const isBoss = (s) => s % C.areaLen === 0;
 export const areaOf = (s) => Math.floor((s - 1) / C.areaLen) % C.areas;
@@ -365,7 +365,7 @@ export function tick(s, b, dt, rng, ev = []) {
 
 // ---------- 오늘의 도전 ----------
 // 본 상태를 복사한 사본으로 싸운다(저장 안 함). 보스는 지금 내 힘에 맞춰지므로 언제 해도 솜씨가 승부
-export const DAILY = { time: 60, open: 11, kinds: [
+export const DAILY = { time: 60, open: 13, kinds: [
   { name: '큰 주먹', T: { heavy: 1 }, k: 1.4 }, { name: '꽁꽁 바람', T: { freeze: 1, fury: 1 }, k: 1.3 }, { name: '단단한 껍질', T: { shell: 1 }, k: 1.4 }, { name: '불사신', T: { revive: 1, heavy: 1 }, k: 1.1 },
   { name: '날쌘돌이', T: { dodge: 1, fury: 1 }, k: 1.35 }, { name: '회복의 샘', T: { heal: 1, shell: 1 }, k: 1.1 }, { name: '껍질 주먹', T: { shell: 1, heavy: 1 }, k: 1.35 },
 ] };
@@ -373,7 +373,7 @@ export const DAILY = { time: 60, open: 11, kinds: [
 export const dayOf = (ms) => { const d = new Date(ms); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
 export const dailyInfo = (day) => { const k = DAILY.kinds[day % 7]; return { boss: day % 10, kind: k, text: tips(k.T) }; };
 /** 오늘 도전할 수 있나. 시계를 멀리 앞으로 돌렸다 되돌렸으면 오늘만 쉬고 다시 열림 */
-export function dailyOpen(s, day) { if (s.day > day + 1) s.day = day; return (s.best >= DAILY.open || s.loop > 1) && s.day < day; }
+export function dailyOpen(s, day) { if (s.day > day + 1) s.day = day; return isOpen(s, 'daily') && s.day < day; }
 export function startDaily(s, day) {
   if (!dailyOpen(s, day)) return null;
   const i = dailyInfo(day), c = JSON.parse(JSON.stringify(s)); c.pending = null; c.gate = 0; c.auto = false; c.stage = (i.boss + 1) * 10; c.best = C.stageMax; c.ch = { day, T: { ...i.kind.T, f: 1, text: i.text } };
@@ -390,7 +390,7 @@ export function winDaily(s, day, rng) {
 
 // ---------- 보물 동굴 ----------
 // 방 내용과 함정은 씨앗과 고른 것으로만 다시 계산한다: 껐다 켜도 같은 방, 같은 결과
-export const CAVE = { perDay: 3, rooms: 5, hearts: 2, max: 3, deep: .25, endMin: 10, endGear: 1,
+export const CAVE = { open: 15, perDay: 3, rooms: 5, hearts: 2, max: 3, deep: .25, endMin: 10, endGear: 1,
   safe: [{ id: 'coin', name: '동전 더미', min: 4, risk: 0 }, { id: 'arms', name: '작은 무기고', gear: 1, risk: .15 }, { id: 'well', name: '맑은 샘', heart: 1, risk: 0 }],
   bold: [{ id: 'chest', name: '보물 상자', min: 9, risk: .35 }, { id: 'armory', name: '큰 무기고', gear: 2, risk: .4 }, { id: 'hoard', name: '용의 금더미', min: 14, risk: .55 }] };
 /** 씨앗 섞기: 0 이상 1 미만 */
@@ -410,7 +410,7 @@ export function caveAt(c) {
   }
   if (!v.over) v.doors = caveDoors(c.seed, v.room, v.hearts); return v;
 }
-export const caveOpen = (s) => s.best >= DAILY.open || s.loop > 1;
+export const caveOpen = (s) => isOpen(s, 'cave');
 /** 오늘 남은 횟수. 시계를 멀리 앞으로 돌렸다 되돌렸으면 오늘만 쉬고 다시 열림 */
 export function caveLeft(s, day) { const c = s.cave; if (!caveOpen(s)) return 0; if (c.day > day + 1) { c.day = day; c.n = CAVE.perDay; } return c.day < day ? CAVE.perDay : Math.max(0, CAVE.perDay - c.n); }
 export function caveEnter(s, day, rng) { const n = caveLeft(s, day); if (s.cave.on || !n) return false; s.cave = { day: Math.max(day, s.cave.day), n: CAVE.perDay - n + 1, on: 1, seed: Math.floor(rng() * 2 ** 31), far: s.loop > 1 ? C.stageMax : s.best, picks: [] }; return true; }
@@ -476,6 +476,26 @@ export function nextAction(s) {
   if (bossReady(s) && bossChance(s) >= Math.max(0.7, s.need)) return 'boss';
   return 'wait';
 }
+
+// ---------- 하나씩 열기 ----------
+// met의 비트 = 소개를 마친 것. 조건을 채웠거나 소개를 마쳤으면 열림.
+// of는 한 번 채우면 다시 안 풀리는 것만(best는 굴레에서만 처음으로 가고, 그때는 loop > 1)
+export const OPENS = [
+  { k: 'gear', name: '장비', how: '몬스터를 잡다 보면 나와요', what: '좋은 것을 저절로 껴요', of: (s) => Object.values(s.items).some((a) => a.some(Boolean)) },
+  { k: 'pet', name: '펫과 꾸미기', how: '첫 보스를 이기면 열려요', what: '펫이 따라와요. 망토도 생겼어요', of: (s) => s.pets.some(Boolean) },
+  { k: 'daily', name: '오늘의 도전', how: `${DAILY.open}판에 가면 열려요`, what: '하루 한 번, 특별한 보스예요', of: (s) => s.best >= DAILY.open },
+  { k: 'book', name: '업적 수첩', how: '몬스터 100마리를 잡으면 열려요', what: '목표를 채우면 더 강해져요', of: (s) => stars(s) + achAll(s) > 0 },
+  { k: 'cave', name: '보물 동굴', how: `${CAVE.open}판에 가면 열려요`, what: '문을 골라 보물을 주워요', of: (s) => s.best >= CAVE.open || !!s.cave.on },
+  { k: 're', name: '환생', how: '서리 용을 이기면 열려요', what: '다시 시작하고 훨씬 강해져요', of: (s) => canRebirth(s) || s.best > 20 || s.stones > 0 || s.lives > 0 },
+];
+const bit = (k) => 1 << OPENS.findIndex((o) => o.k === k);
+export const metOf = (...ks) => ks.reduce((a, k) => a | bit(k), 0);
+export const isOpen = (s, k) => !!(s.met & bit(k)) || s.loop > 1 || OPENS.find((o) => o.k === k).of(s);
+/** 열렸는데 아직 소개하지 않은 첫 번째 것 */
+export const newOpen = (s) => OPENS.find((o) => !(s.met & bit(o.k)) && isOpen(s, o.k)) || null;
+export const nextOpen = (s) => OPENS.find((o) => !isOpen(s, o.k)) || null;
+/** 소개를 마침. 바뀌었으면 true */
+export function meet(s, k) { if (s.met & bit(k) || !isOpen(s, k)) return false; s.met |= bit(k); return true; }
 
 // ---------- 숫자 읽기 ----------
 const UNIT = ['', '만', '억', '조', '경', '해', '자', '양', '구', '간', '정', '재', '극'];

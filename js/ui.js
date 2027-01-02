@@ -3,7 +3,7 @@ import * as K from './core.js';
 import * as D from './store.js';
 import * as A from './audio.js';
 import { loadArt, makeView, portrait } from './art.js';
-export const VERSION = '7.0.0';
+export const VERSION = '8.0.0';
 const $ = (q) => document.querySelector(q), F = K.fmt, rng = Math.random;
 /** 오늘의 도전 중이면 { s: 사본, b, day }. 사본은 저장하지 않는다 */
 let ch = null, warnOn = false, loop = 0, s, b, view, tab = 'up', lastWall = 0, lastPerf = 0, saveAt = 0, uiAt = 0, playing = false, warned = false, modalOn = false, html = '';
@@ -67,9 +67,9 @@ function askLoop() {
 function endDaily() { if (ch) { ch = null; view.clear(); } }
 function askDaily() {
   const day = today(), i = K.dailyInfo(day);
-  if (!K.dailyOpen(s, day)) { toast(s.day >= day ? '오늘은 이겼어요! 내일 새 도전이 와요' : '첫 보스를 이기면 열려요'); return; }
+  if (!K.dailyOpen(s, day)) { toast(s.day >= day ? '오늘은 이겼어요! 내일 새 도전이 와요' : `${K.DAILY.open}판에 가면 열려요`); return; }
   if (b.mob && b.mob.boss) { toast('지금 보스와 싸운 뒤에 해요'); return; }
-  modal(`<h2>오늘의 도전</h2><p><b>${K.BOSSES[i.boss][1]}</b> · ${i.kind.name}</p><p>${i.text}</p><p class="note">1분 안에 이기면 장비 3개를 받아요.<br>져도 잃는 것 없고, 이길 때까지 다시 할 수 있어요.</p><button class="big" data-m="ok">도전!</button><button class="mini" data-m="no">나중에 할래요</button>`,
+  know('daily'); modal(`<h2>오늘의 도전</h2><p><b>${K.BOSSES[i.boss][1]}</b> · ${i.kind.name}</p><p>${i.text}</p><p class="note">1분 안에 이기면 장비 3개를 받아요.<br>져도 잃는 것 없고, 이길 때까지 다시 할 수 있어요.</p><button class="big" data-m="ok">도전!</button><button class="mini" data-m="no">나중에 할래요</button>`,
     { no: closeModal, ok: goDaily });
 }
 function goDaily() { wake(); if (s.pending) return; closeModal(); ch = K.startDaily(s, today()); if (ch) { view.clear(); A.sfx('roar'); } render('tab'); }
@@ -91,8 +91,8 @@ const doorPic = (d) => (d.heart ? big(4, 4) : d.gear ? big(0, 3) + (d.gear > 1 ?
 function caveDo(f) { const before = JSON.stringify(s.cave), ok = f(); if (ok && !store()) { s.cave = JSON.parse(before); if (owner() === ME) toast('저장이 안 돼요. 다시 눌러 주세요'); return false; } return ok; }
 function askCave() {
   if (b.mob && b.mob.boss) { toast('지금 보스와 싸운 뒤에 해요'); return; }
-  if (s.cave.on) { caveRoom(); return; }
-  const left = K.caveLeft(s, today()); if (!left) { toast(K.caveOpen(s) ? '오늘은 다 들어갔어요! 내일 또 열려요' : '첫 보스를 이기면 열려요'); return; }
+  know('cave'); if (s.cave.on) { caveRoom(); return; }
+  const left = K.caveLeft(s, today()); if (!left) { toast(K.caveOpen(s) ? '오늘은 다 들어갔어요! 내일 또 열려요' : `${K.CAVE.open}판에 가면 열려요`); return; }
   modal(`<h2>보물 동굴</h2><p>방 5개를 지나며 보물을 주워요.<br>방마다 <b>문 하나</b>를 골라요.</p><p class="note">함정에 걸리면 하트가 하나 줄어요.<br>하트가 다 없어지면 주운 것의 절반만 가져와요.<br>원래 가진 돈과 장비는 잃지 않아요.</p><button class="big" data-m="ok">들어가기<small>오늘 ${left}번 남았어요</small></button><button class="mini" data-m="no">나중에 할래요</button>`,
     { no: closeModal, ok: () => { wake(); if (s.pending) return; if (caveDo(() => K.caveEnter(s, today(), rng))) { A.sfx('roar', .6); caveRoom(); } } });
 }
@@ -113,6 +113,7 @@ function caveEnd(v, said) {
 // ---------- 업적 수첩 ----------
 const starUp = () => Math.round(K.stars(s) * K.STAR.up * 100);
 function askBook() {
+  know('book');
   let say = '별 하나마다 공격·체력·돈이 1%씩 늘어요';
   const open = () => {
     const all = K.achAll(s), did = { ok: () => { closeModal(); render(true); }, all: take(-1) };
@@ -130,10 +131,24 @@ function askBook() {
 let reach = null;
 function achWatch() {
   if (modalOn || $('#toast').classList.contains('on')) return; const now = K.ACHS.map((_, i) => s.ach[i] + K.achReady(s, i)), up = reach ? now.flatMap((n, i) => (n > reach[i] && K.achReady(s, i) ? [i] : [])) : []; reach = now;
-  if (up.length) toast(`업적 「${K.ACHS[up[0]].name}」${up.length > 1 ? ` 외 ${up.length - 1}개` : ''} 달성! [모음] 수첩에서 별을 받으세요`);
+  if (up.length && s.met & K.metOf('book')) toast(`업적 「${K.ACHS[up[0]].name}」${up.length > 1 ? ` 외 ${up.length - 1}개` : ''} 달성! [모음] 수첩에서 별을 받으세요`);
+}
+// ---------- 하나씩 열기 ----------
+/** 가 본 곳은 소개를 마친 것으로. 여기서 저장하지 않음: 그리는 중이나 창을 여는 중에 「다른 창」 안내를 덮지 않게. 5초마다·나갈 때 저장됨 */
+function know(k) { if (!ch) K.meet(s, k); }
+let newK = '', newAt = 0;
+/** 새로 열린 것 한 줄. 게임을 멈추지 않고 아래 칸 맨 위에 둔다 */
+function news() {
+  const o = ch ? null : K.newOpen(s); if (!o) { newK = ''; return ''; } if (newK !== o.k) { newK = o.k; newAt = performance.now(); }
+  return `<div class="row new ${performance.now() - newAt < 600 ? 'soon' : ''}"><div><b><em>새로 열렸어요</em> ${o.name}</b><small>${o.what}</small></div><button class="buy" data-a="new">보러 가기</button></div>`;
+}
+function goNew() {
+  const o = K.newOpen(s); if (!o || performance.now() - newAt < 600) return;   // 막 나타난 줄은 다른 단추를 누르려던 손가락일 수 있음
+  if (o.k === 'gear' || o.k === 're') { tab = o.k; render('tab'); } else ({ book: askBook, pet: askPet, daily: askDaily, cave: askCave })[o.k]();
 }
 // ---------- 용사 꾸미기 ----------
 function askLook() {
+  know('pet');
   const cap = K.CAPE_NAMES.map((n, i) => i), bl = K.GRADES.map((n, i) => i); let say = '새 보스를 이기거나 좋은 칼을 얻으면 늘어요', turn = 0;
   const open = () => {
     const now = K.lookOf(s), cell = (k, i, has, on, label) => `<button class="${on ? 'on' : ''} ${has ? '' : 'no'}" data-m="${k}${i}" aria-label="${label}"><canvas width="64" height="48"></canvas></button>`;
@@ -151,6 +166,7 @@ function askLook() {
 // ---------- 펫 고르기 ----------
 const petPic = (i) => `<i style="background-image:url(assets/mon/${K.PETS[i][0]}.png)"></i>`, petHint = (i) => `${K.BOSSES[i][1]}${josa(K.BOSSES[i][1]) === '이' ? '을' : '를'} 이기면 만나요`;
 function askPet(first) {
+  know('pet');
   let say = first === undefined || s.pets[first] ? '누르면 그 펫이 따라와요' : petHint(first);
   const open = () => {
     const i = K.buddyOf(s), did = { ok: () => { closeModal(); render(true); }, auto: pick(-1, '가장 나중에 만난 펫이 따라와요') }; K.PETS.forEach((_, k) => { did['p' + k] = s.pets[k] ? pick(k, '바꿀 때까지 계속 따라와요') : () => { say = petHint(k); $('#say').textContent = say; }; });
@@ -197,15 +213,20 @@ const PANELS = {
   more() {
     const day = today(), open = K.dailyOpen(s, day), di = K.dailyInfo(day);
     const R = K.rulesOf(s.loop), kind = ['공격', '체력', '돈'];
-    const cl = K.caveLeft(s, day), con = s.cave.on, cave = `<div class="row"><div><b>보물 동굴</b><small>${!K.caveOpen(s) ? '첫 보스를 이기면 열려요' : con ? '들어가 있는 동굴이 있어요' : cl ? '문을 골라 보물을 주워요' : '오늘은 다 들어갔어요. 내일 또!'}</small></div><button class="buy ${con || cl ? '' : 'off'}" data-a="cave">${con ? '이어 하기' : '들어가기'}<small>${cl}번 남음</small></button></div>`;
+    const has = (k) => K.isOpen(s, k), cl = K.caveLeft(s, day), con = s.cave.on, cave = `<div class="row"><div><b>보물 동굴</b><small>${con ? '들어가 있는 동굴이 있어요' : cl ? '문을 골라 보물을 주워요' : '오늘은 다 들어갔어요. 내일 또!'}</small></div><button class="buy ${con || cl ? '' : 'off'}" data-a="cave">${con ? '이어 하기' : '들어가기'}<small>${cl}번 남음</small></button></div>`;
     const ar = K.achAll(s), book = `<div class="row"><div><b>업적 수첩</b><small>★ ${K.stars(s)}개 · 공격·체력·돈 +${starUp()}%</small></div><button class="buy ${ar ? '' : 'calm'}" data-a="book">${ar ? '별 받기' : '보기'}<small>${ar ? `${ar}개 있어요` : '목표 10가지'}</small></button></div>`;
-    return book + cave + `<div class="row"><div><b>오늘의 도전</b><small>${s.day >= day ? '오늘은 이겼어요! 내일 또 와요' : open ? `${K.BOSSES[di.boss][1]} · ${di.kind.name}` : '첫 보스를 이기면 열려요'}</small></div><button class="buy ${open ? '' : 'off'}" data-a="daily">${s.day >= day ? '이김' : '도전'}<small>${F(s.wins)}번 이김</small></button></div><p class="note"><b>${F(s.loop)}번째 굴레</b> ${K.MOODS[K.moodOf(s.loop)]} · 모두 ${F(K.total(s))}판째${R.length ? '<br>' + R.map((r) => `<b>${r.name}</b> ${r.text}`).join('<br>') : ' · 100판을 깨면 다음 굴레가 열려요'}</p>
-      <div class="pets">${K.PETS.map((p, i) => `<button class="${s.pets[i] ? '' : 'no'} ${K.buddyOf(s) === i ? 'on' : ''}" data-a="pet${i}" aria-label="${p[1]}"><i style="background-image:url(assets/mon/${p[0]}.png)"></i>${s.pets[i] ? `<s>${F(s.pets[i])}</s>` : ''}</button>`).join('')}</div>
-      <div class="line"><button class="mini" data-a="buddy">펫 고르기</button><button class="mini" data-a="look">용사 꾸미기</button></div><p class="note">펫: ${kind.map((k, i) => `${k} ${+K.petMul(s, i).toFixed(1)}배`).join(' · ')}${s.bless.some(Boolean) ? `<br>축복: ${K.BLESS.map((x, i) => (s.bless[i] ? `${x.name.replace('의 축복', '').replace(' 축복', '')} ${F(s.bless[i])}` : '')).filter(Boolean).join(' · ')}` : ''}</p><div class="line"><button class="mini ${s.set.snd ? 'on' : ''}" data-a="snd">효과음 ${s.set.snd ? '켬' : '끔'}</button><button class="mini ${s.set.mus ? 'on' : ''}" data-a="mus">음악 ${s.set.mus ? '켬' : '끔'}</button><button class="mini ${s.auto ? 'on' : ''} ${s.lives ? '' : 'off'}" data-a="auto">필살기 자동 ${s.auto ? '켬' : '끔'}</button></div>
-      ${s.lives ? '' : '<span class="note">「필살기 자동」은 첫 환생 뒤에 열려요.</span>'}<p class="note">필살기: ${K.SKILLS.map((k) => `<b>${k.name}</b> ${k.text}`).join(' · ')}</p><p class="note">잡은 보스 ${F(s.bosses)} · 환생 ${F(s.lives)}번</p>
-      <p class="note">꺼 둔 동안에는 켜 둘 때의 절반쯤 벌어요(8시간까지).</p><p class="note">기록은 이 폰에만 저장돼요. 인터넷 기록을 지우면 함께 지워져요.</p><div class="line"><button class="mini" data-a="wipe">처음부터 다시</button><span class="note">버전 ${VERSION}</span></div>`;
+    const daily = `<div class="row"><div><b>오늘의 도전</b><small>${s.day >= day ? '오늘은 이겼어요! 내일 또 와요' : `${K.BOSSES[di.boss][1]} · ${di.kind.name}`}</small></div><button class="buy ${open ? '' : 'off'}" data-a="daily">${s.day >= day ? '이김' : '도전'}<small>${F(s.wins)}번 이김</small></button></div>`;
+    const rows = { book, cave, daily }, todo = { book: ar, cave: con || cl, daily: open }; order ||= ['book', 'cave', 'daily'].sort((x, y) => !!todo[y] - !!todo[x]);
+    const nx = K.nextOpen(s);
+    return order.filter(has).map((k) => rows[k]).join('') + (nx ? `<div class="row next"><div><b>다음에 열리는 것: ${nx.name}</b><small>${nx.how}</small></div></div>` : '') + `${has('re') ? `<p class="note"><b>${F(s.loop)}번째 굴레</b> ${K.MOODS[K.moodOf(s.loop)]} · 모두 ${F(K.total(s))}판째${R.length ? '<br>' + R.map((r) => `<b>${r.name}</b> ${r.text}`).join('<br>') : ' · 100판을 깨면 다음 굴레가 열려요'}</p>` : ''}
+      ${has('pet') ? `<div class="pets">${K.PETS.map((p, i) => `<button class="${s.pets[i] ? '' : 'no'} ${K.buddyOf(s) === i ? 'on' : ''}" data-a="pet${i}" aria-label="${p[1]}"><i style="background-image:url(assets/mon/${p[0]}.png)"></i>${s.pets[i] ? `<s>${F(s.pets[i])}</s>` : ''}</button>`).join('')}</div>
+      <div class="line"><button class="mini" data-a="buddy">펫 고르기</button><button class="mini" data-a="look">용사 꾸미기</button></div><p class="note">펫: ${kind.map((k, i) => `${k} ${+K.petMul(s, i).toFixed(1)}배`).join(' · ')}${s.bless.some(Boolean) ? `<br>축복: ${K.BLESS.map((x, i) => (s.bless[i] ? `${x.name.replace('의 축복', '').replace(' 축복', '')} ${F(s.bless[i])}` : '')).filter(Boolean).join(' · ')}` : ''}</p>` : ''}<div class="line"><button class="mini ${s.set.snd ? 'on' : ''}" data-a="snd">효과음 ${s.set.snd ? '켬' : '끔'}</button><button class="mini ${s.set.mus ? 'on' : ''}" data-a="mus">음악 ${s.set.mus ? '켬' : '끔'}</button>${s.lives ? `<button class="mini ${s.auto ? 'on' : ''}" data-a="auto">필살기 자동 ${s.auto ? '켬' : '끔'}</button>` : ''}</div>
+      <div class="line"><button class="mini ${fold ? 'on' : ''}" data-a="fold">${fold ? '설명·기록 접기' : '설명·기록 보기'}</button><span class="note">버전 ${VERSION}</span></div>${fold ? `${s.lives ? '' : '<p class="note">「필살기 자동」은 첫 환생 뒤에 열려요.</p>'}<p class="note">필살기: ${K.SKILLS.map((k) => `<b>${k.name}</b> ${k.text}`).join(' · ')}</p><p class="note">잡은 보스 ${F(s.bosses)} · 환생 ${F(s.lives)}번</p>
+      <p class="note">꺼 둔 동안에는 켜 둘 때의 절반쯤 벌어요(8시간까지).</p><p class="note">기록은 이 폰에만 저장돼요. 인터넷 기록을 지우면 함께 지워져요.</p><div class="line"><button class="mini" data-a="wipe">처음부터 다시</button></div>` : ''}`;
   },
 };
+/** [모음] 줄 차례: 할 것이 있는 줄이 위로. 탭을 누를 때만 다시 정함(누르려는 줄이 움직이지 않게) */
+let order = null, fold = false;
 const TABS = { up: '강화', gear: '장비', re: '환생', more: '모음' };
 function bigInfo() {
   const s = S(), b = B(), a = ch || (b.mob && b.mob.boss) ? 'fight' : K.nextAction(s);
@@ -223,12 +244,12 @@ function bigInfo() {
 }
 const put = (el, v) => { if (el._v !== v) { el._v = v; el.innerHTML = v; } };
 function render(force) {
-  const s = S(), key = ch ? 'daily' : tab;
+  const s = S(), key = ch ? 'daily' : tab; if (force === 'tab') order = null; if (tab === 'gear' || tab === 're') know(tab);
   put($('#stage'), ch ? '오늘의 도전' : K.stageName(s.stage)); put($('#gold'), F(s.gold)); put($('#best'), [s.loop > 1 ? `${F(s.loop)}굴레` : '', s.rebirths ? `환생 ${F(s.rebirths)}` : ''].filter(Boolean).join(' · '));
-  const h = PANELS[key](); if (force || h !== html) { const p = $('#panel'), y = p.scrollTop; html = h; p.innerHTML = h; p.scrollTop = force === 'tab' ? 0 : y; }
+  const h = news() + PANELS[key](); if (force || h !== html) { const p = $('#panel'), y = p.scrollTop; html = h; p.innerHTML = h; p.scrollTop = force === 'tab' ? 0 : y; }
   $('#tabs').classList.toggle('off', !!ch); $('#dots').hidden = !!ch; $('#daily').hidden = !!ch || !!(b.mob && b.mob.boss) || !(K.dailyOpen(s, today()) || s.cave.on || K.caveLeft(s, today())); { const c = !K.dailyOpen(s, today()), y = $('#daily'); y.dataset.a = c ? 'cave' : 'daily'; put(y, c ? '보물 동굴' : '오늘의 도전'); }
-  put($('#tabs'), Object.keys(TABS).map((k) => `<button class="${tab === k ? 'on' : ''} ${(k === 'gear' && K.mergeable(s)) || (k === 're' && (K.canTalent(s) || K.wantRebirth(s))) || (k === 'more' && !ch && K.achAll(s)) ? 'dot' : ''}" data-t="${k}">${TABS[k]}</button>`).join(''));
-  const [act, t1, t2, cls] = bigInfo(), g = $('#big'); g.dataset.a = act; g.className = cls; put(g, `${t1}<small>${t2}</small>`);
+  put($('#tabs'), Object.keys(TABS).filter((k) => k === 'up' || k === 'more' || K.isOpen(s, k)).map((k) => `<button class="${tab === k ? 'on' : ''} ${(k === 'gear' && K.mergeable(s)) || (k === 're' && (K.canTalent(s) || K.wantRebirth(s))) || (k === 'more' && !ch && K.achAll(s)) ? 'dot' : ''}" data-t="${k}">${TABS[k]}</button>`).join(''));
+  const [act, t1, t2, cls] = bigInfo(), g = $('#big'); g.dataset.a = act; g.className = cls + (act === 'grow' && s.loop < 2 && !s.lives && !s.up.some(Boolean) ? ' hint' : ''); put(g, `${t1}<small>${t2}</small>`);
   const n = (s.stage - 1) % 10, p = Math.round(s.kills / K.C.kills * 100); put($('#dots'), Array.from({ length: 10 }, (_, i) => `<i class="${i === 9 ? 'b' : ''} ${i < n ? 'on' : ''} ${i === n && i < 9 ? 'now' : ''}" style="--p:${p}%"></i>`).join(''));
 }
 function live() {
@@ -243,7 +264,7 @@ function live() {
 function act(a) {
   const was = ch; A.init(); wake(); if ((modalOn && s.pending) || (was && !ch)) return;
   if (ch && a === 'quit') { endDaily(); render('tab'); return; } if (ch && a !== 'fight') return;
-  if (a === 'daily') { askDaily(); return; } if (a === 'cave') { askCave(); return; } if (a === 'book') { askBook(); return; } if (a === 'look') { askLook(); return; } if (a === 'buddy') { askPet(); return; }
+  if (a === 'daily') { askDaily(); return; } if (a === 'cave') { askCave(); return; } if (a === 'book') { askBook(); return; } if (a === 'look') { askLook(); return; } if (a === 'buddy') { askPet(); return; } if (a === 'new') { goNew(); return; } if (a === 'fold') { fold = !fold; render(true); return; }
   if (a === 'fight') { const s = S(), b = B(), i = K.pickSkill(s, b); if (i >= 0) skill(i); else toast(b.cd[1] <= 0 ? '방패는 느낌표가 뜰 때 써요' : '필살기가 차오르는 중이에요'); return; }
   if (a === 'loop') { askLoop(); return; }
   if (a.startsWith('up')) { if (K.buy(s, +a[2], 1)) { A.sfx('level', .5); store(); } else toast('돈이 조금 모자라요'); }

@@ -1,5 +1,5 @@
 // 저장: 한 번에 통째로 쓰고, 바로 앞 저장을 _bak에 남긴다. 깨진 원문은 _broken에 보관한다.
-import { newState, C, UPS, TALENTS, isBoss, BLESS, PETS, ACHS } from './core.js';
+import { newState, C, UPS, TALENTS, isBoss, BLESS, PETS, ACHS, OPENS, metOf } from './core.js';
 export const KEY = 'srhero.v1';
 const num = (v, lo, hi, d = lo) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const int = (v, lo, hi, d = lo) => Math.floor(num(v, lo, hi, d));
@@ -27,6 +27,8 @@ export function clean(o, now) {
   const cv = o.cave && typeof o.cave === 'object' ? o.cave : {}; s.cave = { day: int(cv.day, 0, 1e6), n: int(cv.n, 0, 3), on: cv.on ? 1 : 0, seed: int(cv.seed, 0, 2 ** 31), far: int(cv.far, 0, 100), picks: (Array.isArray(cv.picks) ? cv.picks : []).filter((p) => p === 0 || p === 1 || p === 2).slice(0, 6) };
   s.ach = ACHS.map((_, i) => int(o.ach?.[i], 0, 5)); s.cnt = { k: int(o.cnt?.k, 0, 1e12, s.bond.reduce((a, n) => a + n, 0)), m: int(o.cnt?.m, 0, 1e12), c: int(o.cnt?.c, 0, 1e12), s: int(o.cnt?.s, 0, 1e12) };   // 옛 저장: 펫과 함께 잡은 수부터
   s.day = int(o.day, 0, 1e6); s.wins = int(o.wins, 0, 1e9);
+  if (o.met !== undefined) s.met = int(o.met, 0, 2 ** OPENS.length - 1);
+  else if (s.tip || s.best > 1 || s.lives || s.loop > 1) s.met = metOf('gear', 'book', 'pet', 're') | (s.best >= 11 || s.loop > 1 || s.cave.on ? metOf('daily', 'cave') : 0);   // 7.0.0까지의 기록: 보이던 것은 그대로, 소개도 안 함
   s.last = num(o.last, 0, 8.64e15, now);
   if (o.pending && typeof o.pending === 'object') s.pending = { sec: num(o.pending.sec, 0, C.offMax), gold: num(o.pending.gold, 0, MAXN),
     items: (Array.isArray(o.pending.items) ? o.pending.items : []).filter((x) => Array.isArray(x) && 'warn'.includes(x[0]) && x[0].length === 1 && Number.isInteger(x[1]) && x[1] >= 0 && x[1] < 8).slice(0, 5000) };
