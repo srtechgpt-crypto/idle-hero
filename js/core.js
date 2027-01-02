@@ -93,7 +93,7 @@ export const SKILLS = [
 const zeros = (n) => Array(n).fill(0);
 export function newState(now = 0) {
   return { v: 1, gold: 0, stage: 1, run: 1, best: 1, kills: 0, hold: 0, up: [0, 0, 0], items: { w: zeros(8), a: zeros(8), r: zeros(8), n: zeros(8) },
-    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, look: { c: -1, w: -1 }, buddy: -1, bond: zeros(10), cave: { day: 0, n: 0, on: 0, seed: 0, far: 0, picks: [] }, set: { snd: true, mus: true } };
+    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, look: { c: -1, w: -1 }, buddy: -1, bond: zeros(10), cave: { day: 0, n: 0, on: 0, seed: 0, far: 0, picks: [] }, ach: zeros(10), cnt: { k: 0, m: 0, c: 0, s: 0 }, set: { snd: true, mus: true } };
 }
 export const isBoss = (s) => s % C.areaLen === 0;
 export const areaOf = (s) => Math.floor((s - 1) / C.areaLen) % C.areas;
@@ -116,15 +116,42 @@ export function itemMul(slot, t, count = 1) {
   const m = slot === 'w' || slot === 'a' ? C.itemG ** (t + 1) : slot === 'r' ? 1 + 0.35 * (t + 1) : 1 + 0.15 * (t + 1);
   return m * extra;
 }
+// ---------- 업적 수첩 ----------
+// 세는 값은 절대 줄지 않는 것만. 오늘의 도전 사본(ch)에서는 안 셈
+const count = (s, k, n) => { if (!s.ch) s.cnt[k] = Math.min(1e12, s.cnt[k] + n); };
+export const ACHS = [
+  { name: '몬스터 잡기', of: (s) => s.cnt.k, to: [100, 3000, 30000, 300000, 1500000] },
+  { name: '보스 이기기', of: (s) => s.bosses, to: [3, 20, 100, 300, 1000] },
+  { name: '앞으로 나아가기', of: (s) => total(s), to: [20, 60, 200, 500, 1000], unit: '판' },
+  { name: '환생하기', of: (s) => s.lives, to: [1, 5, 20, 60, 150] },
+  { name: '굴레 넘기', of: (s) => s.loop - 1, to: [1, 2, 4, 8, 15] },
+  { name: '오늘의 도전 이기기', of: (s) => s.wins, to: [1, 5, 15, 40, 100] },
+  { name: '동굴 끝까지 가기', of: (s) => s.cnt.c, to: [1, 5, 20, 50, 120] },
+  { name: '장비 합치기', of: (s) => s.cnt.m, to: [10, 100, 1000, 10000, 50000] },
+  { name: '펫 레벨 올리기', of: (s) => Math.max(...s.bond.map((n, i) => (s.pets[i] ? petLv(n) : 0))), to: [2, 4, 6, 8, 10], unit: '레벨' },
+  { name: '필살기 쓰기', of: (s) => s.cnt.s, to: [10, 100, 1000, 5000, 20000] },
+];
+export const STAR = { up: .01, min: 5 };
+export const stars = (s) => s.ach.reduce((a, n) => a + n, 0);
+const starMul = (s) => 1 + STAR.up * stars(s);
+/** 이 목표에서 지금 받을 수 있는 별 수 */
+export const achReady = (s, i) => Math.max(0, ACHS[i].to.filter((n) => ACHS[i].of(s) >= n).length - s.ach[i]);
+export const achAll = (s) => ACHS.reduce((a, _, i) => a + achReady(s, i), 0);
+/** 목표 하나(또는 전부)의 받을 별을 모두 받는다. 돈은 별을 뺀 힘으로 하나씩 계산: 어떤 차례로 받아도 같은 돈 */
+export function achTake(s, only = -1) {
+  let n = 0, gold = 0; const bare = { ...s, ach: zeros(10) }, todo = ACHS.map((_, i) => (only < 0 || only === i ? achReady(s, i) : 0));
+  todo.forEach((k, i) => { for (let j = 1; j <= k; j++) { n++; gold += goldFor(bare, STAR.min * (s.ach[i] + j)); } });
+  if (!n) return null; todo.forEach((k, i) => { s.ach[i] += k; }); s.gold += gold; return { n, gold };
+}
 export function derive(s) {
   const lv = (L) => 2 ** Math.floor(L / 25);
   const e = s.eq, t = e.t, it = s.items;
   const trinket = (k) => (t && t[0] === k ? itemMul(k, t[1], it[k][t[1]]) : 1);
   return {
-    atk: (5 + 2 * s.up[0]) * lv(s.up[0]) * itemMul('w', e.w, it.w[e.w]) * trinket('n') * C.talG ** s.tal[0] * C.lifeG ** Math.min(500, s.rebirths) * 1.5 ** bl(s, 0) * petMul(s, 0),
-    hp: (40 + 12 * s.up[1]) * lv(s.up[1]) * itemMul('a', e.a, it.a[e.a]) * C.talG ** s.tal[1] * C.lifeG ** Math.min(500, s.rebirths) * 1.5 ** bl(s, 1) * petMul(s, 1),
+    atk: (5 + 2 * s.up[0]) * lv(s.up[0]) * itemMul('w', e.w, it.w[e.w]) * trinket('n') * C.talG ** s.tal[0] * C.lifeG ** Math.min(500, s.rebirths) * 1.5 ** bl(s, 0) * petMul(s, 0) * starMul(s),
+    hp: (40 + 12 * s.up[1]) * lv(s.up[1]) * itemMul('a', e.a, it.a[e.a]) * C.talG ** s.tal[1] * C.lifeG ** Math.min(500, s.rebirths) * 1.5 ** bl(s, 1) * petMul(s, 1) * starMul(s),
     crit: 0.05 + 0.005 * s.up[2],
-    gold: trinket('r') * C.talGold ** s.tal[2] * 1.8 ** bl(s, 2) * petMul(s, 2),
+    gold: trinket('r') * C.talGold ** s.tal[2] * 1.8 ** bl(s, 2) * petMul(s, 2) * starMul(s),
     drop: ruleMul(s, 'drop') * (1 + .5 * soft(s.bless[4], 15)) * (1 + withPet(s, 7)), walk: ruleMul(s, 'walk') * (1 - withPet(s, 8)), cd: ruleMul(s, 'cd') * .92 ** s.bless[3] * (1 - withPet(s, 9)),
   };
 }
@@ -155,7 +182,7 @@ export function mergeAll(s) {
   const made = [];
   for (const k of Object.keys(SLOTS)) for (let t = 0; t < 7; t++) {
     const n = Math.floor(s.items[k][t] / 3);
-    if (n) { s.items[k][t] -= n * 3; s.items[k][t + 1] += n; made.push([k, t + 1, n]); }
+    if (n) { s.items[k][t] -= n * 3; s.items[k][t + 1] += n; made.push([k, t + 1, n]); count(s, 'm', n); }
   }
   autoEquip(s); return made;
 }
@@ -251,7 +278,7 @@ export function useSkill(s, b, i) {
   b.cd[i] = SKILLS[i].cd * derive(s).cd;
   if (i === 1) b.guard = SKILLS[1].dur; if (i === 2) b.rage = SKILLS[2].dur;
   if (i === 0) b.whirl = true;
-  return true;
+  count(s, 's', 1); return true;
 }
 function lose(s, b, ev, why) {
   ev.push({ e: 'lose', why, boss: isBoss(s.stage) });
@@ -277,7 +304,7 @@ function fell(s, b, d, rng, ev) {
   const easy = m.max <= d.atk;   // 한 방 거리: 달려가고 처치 수도 2배
   s.gold += gold; b.mob = null; b.stun = 0; b.walk = (easy ? C.run : C.walk) * d.walk; b.ht = b.mt = 0;
   b.hp = Math.min(d.hp, b.hp + d.hp * C.regen);
-  ev.push({ e: 'kill', gold, boss: m.boss, kind: m.kind }); const up = addBond(s, 1); if (up) ev.push({ e: 'bond', i: buddyOf(s), lv: up });
+  ev.push({ e: 'kill', gold, boss: m.boss, kind: m.kind }); count(s, 'k', 1); const up = addBond(s, 1); if (up) ev.push({ e: 'bond', i: buddyOf(s), lv: up });
   if (m.boss || rng() < C.dropP * d.drop) ev.push({ e: 'item', item: giveItem(s, s.stage, rng) });
   if (m.boss) {
     const a = areaOf(s.stage), n = s.stage; if (s.best <= n) { s.pets[a]++; ev.push({ e: 'pet', i: a, n: s.pets[a] }); }   // 굴레마다 처음 이길 때 한 번
@@ -394,7 +421,7 @@ export function goldFor(s, min) { const q = pace(s, farmStage(s)); return Math.f
 export function caveClaim(s) {
   const v = caveAt(s.cave); if (!s.cave.on || !v.over) return null;
   const gold = goldFor(s, v.min), items = Array.from({ length: v.gear }, (_, i) => ['warn'[Math.floor(mix(s.cave.seed, i, 5) * 4)], dropTier(s.cave.far || s.best, mix(s.cave.seed, i, 6))]);
-  s.gold += gold; for (const [k, t] of items) s.items[k][t]++; autoEquip(s); s.cave.on = 0; s.cave.picks = []; return { gold, items, over: v.over };
+  s.gold += gold; for (const [k, t] of items) s.items[k][t]++; autoEquip(s); s.cave.on = 0; s.cave.picks = []; if (v.over === 'clear') count(s, 'c', 1); return { gold, items, over: v.over };
 }
 
 // ---------- 자리 비움 ----------
@@ -420,7 +447,7 @@ export function settle(s, now, rng) {
   p.sec += sec; p.gold += Math.floor(kills * q.gold);
   const want = Math.min(5000, kills * C.dropP * C.offDrop * derive(s).drop), n = Math.floor(want) + (rng() < want % 1 ? 1 : 0);
   for (let i = 0; i < n; i++) p.items.push(['warn'[Math.min(3, Math.floor(rng() * 4))], dropTier(stage, rng())]);
-  addBond(s, Math.round(kills)); s.pending = p; return true;
+  count(s, 'k', Math.round(kills)); addBond(s, Math.round(kills)); s.pending = p; return true;
 }
 export function claim(s) {
   const p = s.pending; if (!p) return null;

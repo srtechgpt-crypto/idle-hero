@@ -1,7 +1,7 @@
 // 방치 용사 — 오프라인 저장. 배포마다 CACHE 이름(=js/ui.js VERSION)을 꼭 올린다.
 // 새 버전은 받아 두고, 다음에 켤 때 바뀜(ui.js). 지우는 캐시는 이 앱 경로의 srhero- 것만.
 const PREFIX = 'srhero-' + new URL(self.registration.scope).pathname + '-';   // 앱 경로까지 넣어 다른 앱 캐시와 안 겹침
-const CACHE = PREFIX + '6.0.0';
+const CACHE = PREFIX + '7.0.0';
 const FILES = [
   './',
   'index.html',
