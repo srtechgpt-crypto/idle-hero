@@ -24,6 +24,7 @@ export function clean(o, now) {
   if (!o.auto || !(s.lives > 0)) s.auto = false; else s.auto = true;
   s.look = { c: int(o.look?.c, -1, 10), w: int(o.look?.w, -1, 7) };
   s.buddy = int(o.buddy, -1, 9, -1); s.bond = PETS.map((_, i) => int(o.bond?.[i], 0, 1e9));
+  const cv = o.cave && typeof o.cave === 'object' ? o.cave : {}; s.cave = { day: int(cv.day, 0, 1e6), n: int(cv.n, 0, 3), on: cv.on ? 1 : 0, seed: int(cv.seed, 0, 2 ** 31), far: int(cv.far, 0, 100), picks: (Array.isArray(cv.picks) ? cv.picks : []).filter((p) => p === 0 || p === 1 || p === 2).slice(0, 6) };
   s.day = int(o.day, 0, 1e6); s.wins = int(o.wins, 0, 1e9);
   s.last = num(o.last, 0, 8.64e15, now);
   if (o.pending && typeof o.pending === 'object') s.pending = { sec: num(o.pending.sec, 0, C.offMax), gold: num(o.pending.gold, 0, MAXN),

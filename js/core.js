@@ -93,7 +93,7 @@ export const SKILLS = [
 const zeros = (n) => Array(n).fill(0);
 export function newState(now = 0) {
   return { v: 1, gold: 0, stage: 1, run: 1, best: 1, kills: 0, hold: 0, up: [0, 0, 0], items: { w: zeros(8), a: zeros(8), r: zeros(8), n: zeros(8) },
-    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, look: { c: -1, w: -1 }, buddy: -1, bond: zeros(10), set: { snd: true, mus: true } };
+    eq: { w: -1, a: -1, t: null }, stones: 0, tal: [0, 0, 0, 0], rebirths: 0, auto: false, last: now, pending: null, bosses: 0, tip: 0, stall: 0, need: 0, loop: 1, gate: 0, bless: [0, 0, 0, 0, 0], pets: zeros(10), lives: 0, day: 0, wins: 0, look: { c: -1, w: -1 }, buddy: -1, bond: zeros(10), cave: { day: 0, n: 0, on: 0, seed: 0, far: 0, picks: [] }, set: { snd: true, mus: true } };
 }
 export const isBoss = (s) => s % C.areaLen === 0;
 export const areaOf = (s) => Math.floor((s - 1) / C.areaLen) % C.areas;
@@ -359,6 +359,42 @@ export function winDaily(s, day, rng) {
   if (!dailyOpen(s, day)) return null;
   const k = 'warn'[Math.min(3, Math.floor(rng() * 4))], t = dropTier(s.loop > 1 ? C.stageMax : s.best, 0);
   s.items[k][t] += 3; s.day = day; s.wins++; autoEquip(s); return [k, t];
+}
+
+// ---------- 보물 동굴 ----------
+// 방 내용과 함정은 씨앗과 고른 것으로만 다시 계산한다: 껐다 켜도 같은 방, 같은 결과
+export const CAVE = { perDay: 3, rooms: 5, hearts: 2, max: 3, deep: .25, endMin: 10, endGear: 1,
+  safe: [{ id: 'coin', name: '동전 더미', min: 4, risk: 0 }, { id: 'arms', name: '작은 무기고', gear: 1, risk: .15 }, { id: 'well', name: '맑은 샘', heart: 1, risk: 0 }],
+  bold: [{ id: 'chest', name: '보물 상자', min: 9, risk: .35 }, { id: 'armory', name: '큰 무기고', gear: 2, risk: .4 }, { id: 'hoard', name: '용의 금더미', min: 14, risk: .55 }] };
+/** 씨앗 섞기: 0 이상 1 미만 */
+const mix = (a, b, c) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 1, 0xc2b2ae35) ^ Math.imul(c + 7, 0x27d4eb2f); h = Math.imul(h ^ h >>> 15, 0x2c1b3c6d); h = Math.imul(h ^ h >>> 12, 0x297a2d39); return ((h ^ h >>> 15) >>> 0) / 4294967296; };
+export function caveDoors(seed, room, hearts) {
+  const pool = CAVE.safe.filter((d) => d.id !== 'well' || hearts < CAVE.max), deep = 1 + CAVE.deep * room, pick = (p, k) => { const d = p[Math.floor(mix(seed, room, k) * p.length)]; return d.min ? { ...d, min: Math.round(d.min * deep) } : d; };
+  const two = [pick(pool, 1), pick(CAVE.bold, 2)]; return mix(seed, room, 3) < .5 ? two : two.reverse();
+}
+/** 지금 동굴 모습. picks: 0·1은 고른 문, 2는 나가기. over: ''(진행 중) out clear dead */
+export function caveAt(c) {
+  const v = { room: 0, hearts: CAVE.hearts, min: 0, gear: 0, over: '', last: null, doors: null };
+  for (const p of c.picks) {
+    if (v.over) break; if (p === 2) { if (v.room) v.over = 'out'; continue; }
+    const d = caveDoors(c.seed, v.room, v.hearts)[p], trap = mix(c.seed, v.room, 4) < d.risk; v.last = { d, trap }; v.room++;
+    if (trap) v.hearts--; else { v.min += d.min || 0; v.gear += d.gear || 0; v.hearts = Math.min(CAVE.max, v.hearts + (d.heart || 0)); }
+    if (v.hearts <= 0) { v.over = 'dead'; v.min = Math.round(v.min / 2); v.gear = Math.ceil(v.gear / 2); } else if (v.room >= CAVE.rooms) { v.over = 'clear'; v.min += CAVE.endMin; v.gear += CAVE.endGear; }
+  }
+  if (!v.over) v.doors = caveDoors(c.seed, v.room, v.hearts); return v;
+}
+export const caveOpen = (s) => s.best >= DAILY.open || s.loop > 1;
+/** 오늘 남은 횟수. 시계를 멀리 앞으로 돌렸다 되돌렸으면 오늘만 쉬고 다시 열림 */
+export function caveLeft(s, day) { const c = s.cave; if (!caveOpen(s)) return 0; if (c.day > day + 1) { c.day = day; c.n = CAVE.perDay; } return c.day < day ? CAVE.perDay : Math.max(0, CAVE.perDay - c.n); }
+export function caveEnter(s, day, rng) { const n = caveLeft(s, day); if (s.cave.on || !n) return false; s.cave = { day: Math.max(day, s.cave.day), n: CAVE.perDay - n + 1, on: 1, seed: Math.floor(rng() * 2 ** 31), far: s.loop > 1 ? C.stageMax : s.best, picks: [] }; return true; }
+export function cavePick(s, p) { const v = caveAt(s.cave); if (!s.cave.on || v.over || ![0, 1, 2].includes(p) || (p === 2 && !v.room)) return false; s.cave.picks.push(p); return true; }
+/** N분 동안 켜 두고 버는 돈 */
+export function goldFor(s, min) { const q = pace(s, farmStage(s)); return Math.floor(min * 60 / q.sec * q.gold); }
+/** 가방 받기. 끝난 동굴만, 한 번만 */
+export function caveClaim(s) {
+  const v = caveAt(s.cave); if (!s.cave.on || !v.over) return null;
+  const gold = goldFor(s, v.min), items = Array.from({ length: v.gear }, (_, i) => ['warn'[Math.floor(mix(s.cave.seed, i, 5) * 4)], dropTier(s.cave.far || s.best, mix(s.cave.seed, i, 6))]);
+  s.gold += gold; for (const [k, t] of items) s.items[k][t]++; autoEquip(s); s.cave.on = 0; s.cave.picks = []; return { gold, items, over: v.over };
 }
 
 // ---------- 자리 비움 ----------
